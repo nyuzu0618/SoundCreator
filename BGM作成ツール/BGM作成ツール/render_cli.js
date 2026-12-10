@@ -4,6 +4,8 @@
  *       bright を付けると「明るめ」で作る（テンポも少し速くなる）
  *       例）node render_cli.js generate title 101 曲データ ..\TypingGame\Assets\Sound
  *   node render_cli.js render <曲データ.json> <出力.wav>   … 曲データは v2 の形（version 1 は読み込めない）
+ *       kind が introLoop なら <出力>_intro.wav と <出力>_loop.wav の2つを書き出す（jingle は余韻が消えるまで）
+ *   node render_cli.js hurry <曲データ.json> <出力.wav> [倍率]  … 急げ版（テンポ×倍率。1.1～1.5、既定 1.25）
  *   node render_cli.js se <WAVの保存先フォルダ>      … 効果音をすべて書き出す
  * 書き出した音の長さ・最大音量・ループのつなぎ目の段差を表示する。
  */
@@ -47,15 +49,25 @@ if (cmd === 'generate') {
 	stats(p.file, r);
 	writeWav(path.join(wavDir, p.file + '.wav'), r);
 }
-else if (cmd === 'render') {
-	const [songFile, out] = args;
+else if (cmd === 'render' || cmd === 'hurry') {
+	const [songFile, out, rate] = args;
 	const raw = JSON.parse(fs.readFileSync(songFile, 'utf8'));
 	const errs = E.validateSong(raw);
 	if (errs.length) throw new Error(path.basename(songFile) + ' を読み込めません：' + errs.join(' / '));
 	const song = E.normalizeSong(raw);
-	const r = E.render(song);
-	stats(path.basename(songFile), r);
-	writeWav(out, r);
+	const r = cmd === 'hurry' ? E.renderHurry(song, rate === undefined ? undefined : Number(rate)) : E.render(song);
+	const name = path.basename(songFile) + (cmd === 'hurry' ? '（急げ版）' : '');
+	if (song.kind === 'introLoop' && r.intro) {
+		// イントロ付きループは2ファイル（spec_detail §12）。イントロが 0 小節なら _intro は書き出さない
+		const base = out.replace(/\.wav$/i, '');
+		if (r.intro.left.length) { writeWav(base + '_intro.wav', r.intro); console.log(name + ' イントロ: ' + (r.intro.left.length / E.SR).toFixed(2) + '秒'); }
+		stats(name + ' ループ', r.loop);
+		writeWav(base + '_loop.wav', r.loop);
+	}
+	else {
+		stats(name, r);
+		writeWav(out, r);
+	}
 }
 else if (cmd === 'se') {
 	const [wavDir] = args;

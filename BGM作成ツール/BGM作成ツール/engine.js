@@ -23,7 +23,7 @@
 })(typeof self !== 'undefined' ? self : this, function (Instruments, Composer, Styles, Sfx) {
 	'use strict';
 
-	const { SR, makeRng, WAVES, WAVE_GAIN, ENVS, DRUM_NAMES, midiToFreq, renderTone, renderDrum } = Instruments;
+	const { SR, makeRng, WAVES, WAVE_GAIN, ENVS, DRUM_NAMES, midiToFreq, renderTone, renderDrum, Reverb } = Instruments;
 	const TARGET_PEAK = 0.75;  // 書き出すときの最大音量（ゲームの効果音が聞こえるよう少し控えめ）
 
 	// ------------------------------------------------------------ 曲データ v2（docs/曲データ形式.md）
@@ -44,6 +44,8 @@
 		reverb: { size: 0.5, damp: 0.5, wet: 0.25 }, gen: null,
 	};
 	const DEFAULT_PART = { volume: 0.5, pan: 0, reverbSend: 0, level: 1 };
+	// 役割ごとのリバーブの送り量の既定値（spec_detail §11）。曲データに reverbSend が無いときに使う
+	const REVERB_SENDS = { drums: 0.1, perc: 0.1, bass: 0.05, melody: 0.3, chord: 0.4, pad: 0.4, counter: 0.3, arp: 0.3 };
 
 	const num = (v, def) => (typeof v === 'number' && Number.isFinite(v) ? v : def);
 	const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -108,7 +110,7 @@
 				id, role, name: typeof p.name === 'string' && p.name ? p.name : (Composer.TRACK_NAMES[role] || id), instrument,
 				params: p.params && typeof p.params === 'object' ? p.params : {},
 				volume: clamp(num(p.volume, DEFAULT_PART.volume), 0, 1), pan: clamp(num(p.pan, DEFAULT_PART.pan), -1, 1),
-				reverbSend: clamp(num(p.reverbSend, DEFAULT_PART.reverbSend), 0, 1),
+				reverbSend: clamp(num(p.reverbSend, num(REVERB_SENDS[role], DEFAULT_PART.reverbSend)), 0, 1),
 				level: clamp(Math.round(num(p.level, DEFAULT_PART.level)), 1, 3),
 				mute: !!p.mute, solo: !!p.solo, notes,
 			};
@@ -152,45 +154,150 @@
 		return errs;
 	}
 
-	// 曲全体を描く。戻り値 { left, right, sampleRate, peak }。opts は今は使わない（区分03 以降で使う）
-	function render(input, opts) {
-		const song = normalizeSong(input);
-		const L = lengthSamples(song);
-		const left = new Float32Array(L), right = new Float32Array(L);
+	// ------------------------------------------------------------ 書き出し（spec_detail §11, §12）
+	const JINGLE_TAIL_SEC = 4;   // ジングルの余韻とリバーブを待つ最大の長さ
+	const JINGLE_SILENCE = 0.001;  // 最大音量のこの割合（-60dB）より小さくなったら「消えた」とみなす
+	const FADE_SEC = 0.01;       // ジングルの最後・イントロの境目で音量を 0 にする長さ
+	const HURRY_RATE = { def: 1.25, min: 1.1, max: 1.5 };
+
+	// ステップ fromStep～toStep の音符を描き、乾いた音と響きを足した音（丸める前）を返す。
+	// wrap が真なら長さぴったりの輪として描く（余韻と響きを頭に回り込ませる）。
+	// 偽なら tail サンプルだけ後ろに余白を取り、回り込ませない（音は区間の終わりで切る）。
+	// 乾いた音（left/right）と、リバーブへ送る音（sendL/sendR）に分けて足し、最後に響きを混ぜる（docs/sequence/bgm_export.puml）
+	function mixSection(song, playing, fromStep, toStep, wrap, tail) {
 		const ss = stepSamples(song);
-		const total = totalSteps(song);
-		const anySolo = song.parts.some((t) => t.solo);
+		const off = Math.round(fromStep * ss);
+		const N = Math.round(toStep * ss) - off;
+		const B = wrap ? N : N + tail;
+		const left = new Float32Array(B), right = new Float32Array(B);
 		const noise = makeRng(12345);
-		for (const tr of song.parts.slice(0, MAX_PARTS)) {
-			if (tr.mute || (anySolo && !tr.solo)) continue;
+		// リバーブを使うのは wet と送り量がどちらも 0 より大きいときだけ（どちらかが 0 なら前と1サンプルも変わらない）
+		const useReverb = song.reverb.wet > 0 && playing.some((tr) => tr.reverbSend > 0);
+		const sendL = useReverb ? new Float32Array(B) : null, sendR = useReverb ? new Float32Array(B) : null;
+		const partL = useReverb ? new Float32Array(B) : null, partR = useReverb ? new Float32Array(B) : null;
+		for (const tr of playing) {
+			const send = useReverb ? tr.reverbSend : 0;
+			// 送るパートは一度パート用の場所に描いてから、乾いた音と送る音に分けて足す
+			const outL = send > 0 ? partL : left, outR = send > 0 ? partR : right;
+			if (send > 0) { partL.fill(0); partR.fill(0); }
 			const kit = isKit(tr.instrument) ? KITS[tr.instrument] : null;
 			const env = ENVS[tr.params.env] || ENVS.normal;
 			for (const n of tr.notes) {
-				if (n.s < 0 || n.s >= total) continue;
+				if (n.s < fromStep || n.s >= toStep) continue;
 				const [ns, nl] = swingNote(song, n.s, n.l);  // 再生と書き出しだけ跳ねる（ピアノロールはそのまま）
-				const start = Math.round(ns * ss);
+				const start = Math.round(ns * ss) - off;
 				const vel = n.v === undefined ? 1 : n.v;
 				if (kit) {
-					if (n.p >= 0 && n.p < kit.length) renderDrum(left, right, start, n.p, tr.volume * vel, tr.pan, noise);
+					if (n.p >= 0 && n.p < kit.length) renderDrum(outL, outR, start, n.p, tr.volume * vel, tr.pan, noise);
 				}
 				else {
-					const dur = Math.max(1, Math.round(nl * ss * 0.92));
-					renderTone(left, right, start, dur, midiToFreq(n.p), tr.instrument, env,
+					let dur = Math.max(1, Math.round(nl * ss * 0.92));
+					if (!wrap) dur = Math.max(1, Math.min(dur, N - start));  // 区間の外へ伸びる音は区間の終わりで離す
+					renderTone(outL, outR, start, dur, midiToFreq(n.p), tr.instrument, env,
 						tr.volume * vel * (WAVE_GAIN[tr.instrument] || 0.5), tr.pan);
 				}
 			}
+			if (send > 0) {
+				for (let i = 0; i < B; i++) {
+					left[i] += partL[i]; right[i] += partR[i];
+					sendL[i] += partL[i] * send; sendR[i] += partR[i] * send;
+				}
+			}
 		}
-		// 全体の音量 → 音割れしないよう丸める → 最大音量をそろえる
-		const m = song.master === undefined ? 0.9 : song.master;
+		if (useReverb) {
+			const rv = new Reverb(song.reverb).process(sendL, sendR, wrap);
+			for (let i = 0; i < B; i++) { left[i] += rv.L[i]; right[i] += rv.R[i]; }
+		}
+		return { left, right };
+	}
+
+	// 全体の音量 → 音割れしないよう丸める。戻り値はその最大音量
+	function saturate(a, m) {
 		let peak = 0;
-		for (let i = 0; i < L; i++) {
-			left[i] = Math.tanh(left[i] * m * 1.2);
-			right[i] = Math.tanh(right[i] * m * 1.2);
-			peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
+		for (let i = 0; i < a.left.length; i++) {
+			a.left[i] = Math.tanh(a.left[i] * m * 1.2);
+			a.right[i] = Math.tanh(a.right[i] * m * 1.2);
+			peak = Math.max(peak, Math.abs(a.left[i]), Math.abs(a.right[i]));
 		}
+		return peak;
+	}
+
+	// 最後の n サンプルを 0 へ向けてまっすぐ小さくする（最後のサンプルが 0）
+	function fadeOut(a, n) {
+		const L = a.left.length;
+		n = Math.min(n, L);
+		for (let j = 0; j < n; j++) {
+			const g = (n - 1 - j) / n;
+			a.left[L - n + j] *= g;
+			a.right[L - n + j] *= g;
+		}
+	}
+
+	function scale(a, k) {
+		for (let i = 0; i < a.left.length; i++) { a.left[i] *= k; a.right[i] *= k; }
+	}
+
+	// 曲全体を描く。opts は今は使わない（区分03 以降で使う）。kind ごとの戻り値（spec_detail §12）：
+	//   loop      … { left, right, sampleRate, peak }。余韻と響きを曲の頭に回り込ませる
+	//   jingle    … 同上。回り込ませず、余韻と響きが消えるまで（最大＋4秒）。最後の 10ms で 0 にする
+	//   introLoop … 上に加えて { intro: {left,right}, loop: {left,right} }。left/right は intro と loop をつないだもの（試聴用）。
+	//               イントロはサンプル数ぴったりで、境目の余韻は 10ms で消す。loop は回り込ませる。音量の倍率は2つで共通
+	function render(input, opts) {
+		const song = normalizeSong(input);
+		const L = lengthSamples(song);
+		const total = totalSteps(song);
+		const anySolo = song.parts.some((t) => t.solo);
+		const playing = song.parts.slice(0, MAX_PARTS).filter((tr) => !(tr.mute || (anySolo && !tr.solo)));
+		const m = song.master === undefined ? 0.9 : song.master;
+		const fade = Math.round(FADE_SEC * SR);
+
+		if (song.kind === 'jingle') {
+			const a = mixSection(song, playing, 0, total, false, Math.round(JINGLE_TAIL_SEC * SR));
+			const peak = saturate(a, m);
+			// 余韻と響きが消えたところで切る（曲の長さより短くはしない）
+			let end = L;
+			for (let i = a.left.length - 1; i >= L; i--) {
+				if (Math.abs(a.left[i]) > peak * JINGLE_SILENCE || Math.abs(a.right[i]) > peak * JINGLE_SILENCE) { end = i + 1; break; }
+			}
+			const out = { left: a.left.slice(0, end), right: a.right.slice(0, end) };
+			fadeOut(out, fade);
+			const k = peak > 0 ? TARGET_PEAK / peak : 1;
+			scale(out, k);
+			return { left: out.left, right: out.right, sampleRate: SR, peak: peak * k };
+		}
+
+		if (song.kind === 'introLoop' && song.introBars > 0) {
+			const introSteps = song.introBars * stepsPerBar(song);
+			const ia = mixSection(song, playing, 0, introSteps, false, SR);  // 余白は離した音の余韻が回り込まない長さ（境目より後は捨てる）
+			const iN = ia.left.length - SR;
+			const intro = { left: ia.left.slice(0, iN), right: ia.right.slice(0, iN) };
+			const loop = mixSection(song, playing, introSteps, total, true, 0);
+			const peak = Math.max(saturate(intro, m), saturate(loop, m));
+			fadeOut(intro, fade);
+			const k = peak > 0 ? TARGET_PEAK / peak : 1;
+			scale(intro, k); scale(loop, k);
+			const left = new Float32Array(L), right = new Float32Array(L);
+			left.set(intro.left); left.set(loop.left, intro.left.length);
+			right.set(intro.right); right.set(loop.right, intro.right.length);
+			return { left, right, intro, loop, sampleRate: SR, peak: peak * k };
+		}
+
+		// ループ曲（イントロが 0 小節のイントロ付きループも、イントロが空のループとして扱う）
+		const a = mixSection(song, playing, 0, total, true, 0);
+		const peak = saturate(a, m);
 		const k = peak > 0 ? TARGET_PEAK / peak : 1;
-		for (let i = 0; i < L; i++) { left[i] *= k; right[i] *= k; }
-		return { left, right, sampleRate: SR, peak: peak * k };
+		scale(a, k);
+		const r = { left: a.left, right: a.right, sampleRate: SR, peak: peak * k };
+		if (song.kind === 'introLoop') { r.intro = { left: new Float32Array(0), right: new Float32Array(0) }; r.loop = { left: a.left, right: a.right }; }
+		return r;
+	}
+
+	// 急げ版（spec_detail §12）：同じ曲データをテンポ×rate（1.1～1.5、既定 1.25）で書き出す
+	function renderHurry(input, rate, opts) {
+		const song = normalizeSong(input);
+		const r = clamp(num(rate, HURRY_RATE.def), HURRY_RATE.min, HURRY_RATE.max);
+		song.bpm = clamp(song.bpm * r, BPM_RANGE[0], BPM_RANGE[1]);
+		return render(song, opts);
 	}
 
 	// ------------------------------------------------------------ WAV（16bit ステレオ）
@@ -213,8 +320,8 @@
 	}
 
 	const Engine = {
-		TARGET_PEAK, SONG_VERSION, SONG_KINDS, METERS, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS, DEFAULT_SONG, DEFAULT_PART,
-		normalizeSong, validateSong, stepsPerBar, stepSamples, totalSteps, lengthSamples, lengthSeconds, swingNote, render, toWav,
+		TARGET_PEAK, SONG_VERSION, SONG_KINDS, METERS, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS, DEFAULT_SONG, DEFAULT_PART, REVERB_SENDS,
+		normalizeSong, validateSong, stepsPerBar, stepSamples, totalSteps, lengthSamples, lengthSeconds, swingNote, render, renderHurry, toWav, HURRY_RATE,
 	};
 
 	// これまでの公開 API（HTML・コマンド版・確認ツールが使う名前）をそのまま残す
@@ -225,7 +332,7 @@
 		MOODS: Styles.MOODS, PRESETS: Styles.PRESETS, SE_WAVES: Sfx.WAVES, SE_PRESETS: Sfx.PRESETS,
 		MAJOR: Composer.MAJOR, MINOR: Composer.MINOR, BRIGHT_BPM_ADD: Styles.BRIGHT_BPM_ADD,
 		noteName: Composer.noteName, midiToFreq, totalSteps, lengthSamples, lengthSeconds, melodyBase: Composer.melodyBase,
-		makeRng, render, renderTone, toWav,
+		makeRng, render, renderHurry, renderTone, toWav,
 		normalizeSong, validateSong, stepsPerBar, METERS, meterInfo: Composer.meterInfo, swingNote, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS,
 		generate: Composer.generate, regeneratePart: Composer.regeneratePart, renderSe: Sfx.render,
 	};

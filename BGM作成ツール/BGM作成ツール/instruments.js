@@ -137,9 +137,74 @@
 		}
 	}
 
+	// ------------------------------------------------------------ リバーブ（Freeverb 方式・パブリックドメイン）spec_detail §11
+	// 並列のローパス付きコムフィルター8つ → 直列のオールパスフィルター4つ。右は遅延を 23 サンプル（44.1kHz 換算）長くする
+	const REVERB_COMB = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+	const REVERB_ALLPASS = [556, 441, 341, 225];
+	const REVERB_SPREAD = 23;
+	const REVERB_IN_GAIN = 0.015;   // 入力の音量（Freeverb の fixedgain）
+	const REVERB_WET_SCALE = 3;     // 出力の音量（Freeverb の scalewet）
+	const REVERB_LOOP_MIN_SEC = 4;  // ループ曲：1周がこれより短ければ、2周より多く回して残響を落ち着かせる
+	const REVERB_LOOP_MAX_PASSES = 8;
+
+	// size・damp・wet は 0～1。process は響きだけ（乾いた音は含まない）を返す
+	function Reverb(opts) {
+		opts = opts || {};
+		this.size = opts.size === undefined ? 0.5 : opts.size;
+		this.damp = opts.damp === undefined ? 0.5 : opts.damp;
+		this.wet = opts.wet === undefined ? 0.25 : opts.wet;
+	}
+
+	// 片側（L か R）のフィルター一式
+	function reverbChannel(spread, size, damp) {
+		const sc = SR / 44100;
+		const combs = REVERB_COMB.map((n) => ({ buf: new Float32Array(Math.max(1, Math.round((n + spread) * sc))), i: 0, store: 0 }));
+		const aps = REVERB_ALLPASS.map((n) => ({ buf: new Float32Array(Math.max(1, Math.round((n + spread) * sc))), i: 0 }));
+		const fb = size * 0.28 + 0.7, d1 = damp * 0.4, d2 = 1 - d1;
+		return function (x) {
+			let out = 0;
+			for (let k = 0; k < 8; k++) {
+				const c = combs[k];
+				const y = c.buf[c.i];
+				c.store = y * d2 + c.store * d1;
+				c.buf[c.i] = x + c.store * fb;
+				if (++c.i >= c.buf.length) c.i = 0;
+				out += y;
+			}
+			for (let k = 0; k < 4; k++) {
+				const a = aps[k];
+				const b = a.buf[a.i];
+				a.buf[a.i] = out + b * 0.5;
+				if (++a.i >= a.buf.length) a.i = 0;
+				out = b - out;
+			}
+			return out;
+		};
+	}
+
+	// inL・inR（同じ長さ）を通した響きを返す。
+	// loop が真なら入力を周期とみなし、2周以上つなげて処理して最後の1周を使う（残響が曲の頭に回り込み、つなぎ目が出ない）
+	Reverb.prototype.process = function (inL, inR, loop) {
+		const N = inL.length;
+		const outL = new Float32Array(N), outR = new Float32Array(N);
+		if (!N || !(this.wet > 0)) return { L: outL, R: outR };
+		const chL = reverbChannel(0, this.size, this.damp), chR = reverbChannel(REVERB_SPREAD, this.size, this.damp);
+		const g = this.wet * REVERB_WET_SCALE;
+		const passes = loop ? Math.min(REVERB_LOOP_MAX_PASSES, Math.max(2, 1 + Math.ceil(REVERB_LOOP_MIN_SEC * SR / N))) : 1;
+		for (let p = 0; p < passes; p++) {
+			const last = p === passes - 1;
+			for (let i = 0; i < N; i++) {
+				const x = (inL[i] + inR[i]) * REVERB_IN_GAIN;
+				const l = chL(x), r = chR(x);
+				if (last) { outL[i] = l * g; outR[i] = r * g; }
+			}
+		}
+		return { L: outL, R: outR };
+	};
+
 	return {
 		SR, makeRng, pick, hash,
 		WAVES, WAVE_GAIN, ENVS, DRUM_NAMES,
-		midiToFreq, oscPulse, oscSaw, renderTone, renderDrum,
+		midiToFreq, oscPulse, oscSaw, renderTone, renderDrum, Reverb,
 	};
 });

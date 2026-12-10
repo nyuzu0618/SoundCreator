@@ -1,6 +1,7 @@
 /*
  * 確認用スクリプト（開発用。配布には入れない）  spec_detail §16
- *   node tools/check.js song <曲データ.json> [--out 出力.wav]     … 曲データを書き出して調べる
+ *   node tools/check.js song <曲データ.json> [--out 出力.wav]     … 曲データを書き出して調べる（kind ごとの基準。introLoop の --out は _intro / _loop の2つ）
+ *   node tools/check.js hurry <曲データ.json> [倍率] [--out 出力.wav] … 急げ版（テンポ×倍率、既定 1.25）を書き出して調べる
  *   node tools/check.js style <スタイルID> <シード> [--out 出力.wav] … スタイル＋シードで作って調べる
  *   node tools/check.js mood <雰囲気> <シード> [--out 出力.wav]       … 今の雰囲気（calm / bright / intense）で作って調べる
  *   node tools/check.js wav <ファイル.wav> [--kind loop|jingle]   … WAV を直接調べる（既定は loop）
@@ -39,6 +40,15 @@ const TARGETS = [
 	// 02_05：共通の作曲部（仮スタイル test_all で 4・16・64 小節）と、そのテスト
 	...[4, 16, 64].map((bars) => ({ type: 'def', style: 'test_all', seed: 101, bars })),
 	{ type: 'test', file: './test_generate.js' },
+	// 02_06：リバーブ（役割ごとの既定の送り量）。64小節・8パートは書き出し時間も見る。wet 0 なら送り量があっても前と同じ音
+	...[4, 64].map((bars) => ({ type: 'reverb', style: 'test_all', seed: 101, bars })),
+	{ type: 'reverb', file: path.join(__dirname, 'samples', 'meter_3_4.json') },
+	{ type: 'reverb0', style: 'test_all', seed: 101, bars: 16 },
+	// 02_07：曲の種類（ジングル・イントロ付きループ）と急げ版（ジングルは beats 6 拍＋余韻、イントロ付きループはイントロ2小節）
+	{ type: 'song', file: path.join(__dirname, 'samples', 'jingle.json') },
+	{ type: 'song', file: path.join(__dirname, 'samples', 'intro_loop.json') },
+	{ type: 'hurry', file: path.join(__dirname, 'samples', 'intro_loop.json'), rate: 1.25 },
+	{ type: 'hurry', file: path.join(__dirname, 'samples', 'swing_4_4.json'), rate: 1.5 },
 ];
 
 // ------------------------------------------------------------ 曲を作る
@@ -53,10 +63,26 @@ function songFromStyle(id, seed) {
 	return E.generate({ mood: p.mood, bpm: p.bpm, key: p.key, bars: p.bars, seed: Number(seed), name: p.label });
 }
 
-function renderSong(song) {
+// 送り量を消して、役割ごとの既定の送り量（Engine.REVERB_SENDS）でリバーブをかける
+function withRoleSends(song, wet) {
+	const s = JSON.parse(JSON.stringify(song));
+	for (const p of s.parts) delete p.reverbSend;
+	if (wet !== undefined) s.reverb = Object.assign({}, s.reverb, { wet });
+	return s;
+}
+
+// wet 0 なら、送り量があっても送り量 0 の曲と1サンプルも違わないか
+function checkReverbZero(name, song) {
+	const a = E.render(song), b = E.render(withRoleSends(song, 0));
+	const ok = Buffer.from(E.toWav(a.left, a.right)).equals(Buffer.from(E.toWav(b.left, b.right)));
+	console.log(`${ok ? 'OK' : 'NG'} ${name}: リバーブ 0 なら送り量 0 と同じ音`);
+	return ok;
+}
+
+function renderSong(song, rate) {
 	const t0 = Date.now();
-	const r = E.render(song);
-	return { audio: { left: r.left, right: r.right }, ms: Date.now() - t0 };
+	const r = rate === undefined ? E.render(song) : E.renderHurry(song, rate);
+	return { audio: { left: r.left, right: r.right, intro: r.intro, loop: r.loop }, ms: Date.now() - t0 };
 }
 
 // ------------------------------------------------------------ WAV を読む（16bit PCM）
@@ -139,13 +165,31 @@ function print(name, a, res, ms) {
 	return res.errors.length === 0;
 }
 
-function checkSong(name, song, out) {
+// rate を渡すと急げ版（E.renderHurry）で書き出す
+function checkSong(name, song, out, rate) {
 	const errs = E.validateSong(song);
 	if (errs.length) { console.log(`NG ${name}: 曲データのまちがい：${errs.join(' / ')}`); return false; }
-	const { audio, ms } = renderSong(song);
+	const { audio, ms } = renderSong(song, rate);
 	audio.sampleRate = E.SR;
-	if (out) writeWav(out, audio);
-	return print(name, audio, check(audio, songKind(song), { ms }), ms);
+	const kind = songKind(song);
+	const opts = { ms };
+	if (kind === 'introLoop' && audio.intro) {
+		const n = E.normalizeSong(song);
+		if (rate !== undefined) n.bpm = Math.min(300, Math.max(30, n.bpm * Math.min(E.Engine.HURRY_RATE.max, Math.max(E.Engine.HURRY_RATE.min, rate))));
+		opts.intro = audio.intro; opts.loop = audio.loop;
+		opts.introSamples = Math.round(n.introBars * E.stepsPerBar(n) * E.Engine.stepSamples(n));
+	}
+	if (out) {
+		if (kind === 'introLoop' && audio.intro) {
+			const base = out.replace(/\.wav$/i, '');
+			writeWav(base + '_intro.wav', audio.intro);
+			writeWav(base + '_loop.wav', audio.loop);
+		}
+		else writeWav(out, audio);
+	}
+	const ok = print(name, audio, check(audio, kind, opts), ms);
+	if (opts.intro) console.log(`   イントロ ${opts.intro.left.length} サンプル（${opts.introSamples} のはず）・ループ ${(opts.loop.left.length / E.SR).toFixed(2)}秒`);
+	return ok;
 }
 
 // ループの長さ（秒）が拍子・BPM・小節数に合っているか
@@ -198,6 +242,11 @@ function main(argv) {
 	const kindAt = argv.indexOf('--kind');
 	const kind = kindAt >= 0 ? argv.splice(kindAt, 2)[1] : null;
 	const [cmd, ...args] = argv;
+	if (cmd === 'hurry') {
+		const song = JSON.parse(fs.readFileSync(args[0], 'utf8'));
+		const rate = args[1] === undefined ? E.Engine.HURRY_RATE.def : Number(args[1]);
+		return checkSong(`急げ版×${rate} ${path.basename(args[0])}`, song, out, rate);
+	}
 	if (cmd === 'song') {
 		const song = JSON.parse(fs.readFileSync(args[0], 'utf8'));
 		return checkSong(path.basename(args[0]), song, out);
@@ -216,9 +265,18 @@ function main(argv) {
 				ok = checkSong(path.basename(t.file), song) && ok;
 				if (t.sec !== undefined) ok = checkSeconds(path.basename(t.file), song, t.sec) && ok;
 			}
+			else if (t.type === 'hurry') {
+				const song = JSON.parse(fs.readFileSync(t.file, 'utf8'));
+				ok = checkSong(`急げ版×${t.rate} ${path.basename(t.file)}`, song, null, t.rate) && ok;
+			}
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
 			else if (t.type === 'same') ok = checkSame(t.id, t.seed, t.wav) && ok;
 			else if (t.type === 'test') ok = require(t.file).run() && ok;
+			else if (t.type === 'reverb') {
+				const song = t.file ? JSON.parse(fs.readFileSync(t.file, 'utf8')) : E.generate({ style: t.style, seed: t.seed, key: 0, bars: t.bars });
+				ok = checkSong('リバーブあり ' + (t.file ? path.basename(t.file) : `${t.style} シード${t.seed} ${t.bars}小節`), withRoleSends(song)) && ok;
+			}
+			else if (t.type === 'reverb0') ok = checkReverbZero(`${t.style} シード${t.seed} ${t.bars}小節`, E.generate({ style: t.style, seed: t.seed, key: 0, bars: t.bars })) && ok;
 			else if (t.type === 'def') ok = checkSong(`${t.style} シード${t.seed} ${t.bars}小節`, E.generate({ style: t.style, seed: t.seed, key: 0, bars: t.bars })) && ok;
 		}
 		console.log(ok ? 'すべて OK' : 'NG があります');
