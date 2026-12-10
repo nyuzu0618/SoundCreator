@@ -1,0 +1,13 @@
+@startuml sample_sequence
+' シーケンス図は 1つの流れにつき 1ファイル
+' ファイル名例：player_move.puml
+
+title サンプル
+
+actor Player
+participant SampleClass
+
+Player -> SampleClass : Method()
+SampleClass --> Player : 結果
+
+@enduml

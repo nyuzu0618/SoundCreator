@@ -1,0 +1,12 @@
+@startuml class_diagram
+' クラス図（Chat で決めた内容をここに書く）
+' VS Code の PlantUML 拡張で Alt+D でプレビューできます
+
+title クラス図
+
+class SampleClass {
+  - field : int
+  + Method() : void
+}
+
+@enduml

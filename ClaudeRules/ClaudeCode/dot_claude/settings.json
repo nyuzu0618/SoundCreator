@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./reports/archive/**)",
+      "Read(./Library/**)",
+      "Read(./Temp/**)",
+      "Read(./Obj/**)",
+      "Read(./Logs/**)",
+      "Read(./Build/**)",
+      "Read(./Builds/**)",
+      "Read(./UserSettings/**)",
+      "Read(./Binaries/**)",
+      "Read(./Intermediate/**)",
+      "Read(./Saved/**)",
+      "Read(./DerivedDataCache/**)",
+      "Read(./**/*.uasset)",
+      "Read(./**/*.umap)",
+      "Read(./**/*.meta)",
+      "Read(./**/*.fbx)",
+      "Read(./**/*.wav)",
+      "Read(./**/*.mp3)"
+    ]
+  }
+}

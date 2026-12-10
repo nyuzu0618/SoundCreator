@@ -1,0 +1,38 @@
+@startuml bgm_generate
+' おまかせ生成と、和音進行の書き換え（spec_detail §4, §6）
+
+title BGM のおまかせ生成
+
+actor 人
+participant App
+participant Composer
+participant Styles
+
+人 -> App : スタイル・調・テンポ・拍子・長さ・シードを選んで「生成」
+App -> Composer : generate(params)
+Composer -> Styles : getStyle(styleId)
+Styles --> Composer : StyleDef
+alt 進行の文字が指定されている
+  Composer -> Composer : parseProgression(text)
+else 指定なし
+  Composer -> Composer : スタイルの候補からシードで選ぶ → parseProgression
+end
+Composer -> Composer : blockLabels(form, 小節数÷4)
+loop スタイルのパートごと（最大8）
+  Composer -> Composer : 役割と型から音符を作る（パートごとの乱数）
+end
+Composer -> Composer : 音色セットから楽器を決め、ミックスを入れる
+Composer --> App : Song（v2）
+App -> 人 : ピアノロールと和音進行の文字を表示
+
+== 和音進行を書き換えたとき ==
+人 -> App : 進行の文字を書き換えて「この進行で作り直す」
+App -> Composer : regenerateWithProgression(song, text)
+alt 読めない文字がある
+  Composer --> App : エラー（位置と理由）
+  App -> 人 : 位置を赤で表示（作り直さない）
+else 読めた
+  Composer --> App : Song（同じシード・ミックスはそのまま）
+end
+
+@enduml

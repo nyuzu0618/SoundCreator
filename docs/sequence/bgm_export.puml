@@ -1,0 +1,44 @@
+@startuml bgm_export
+' 書き出し（spec_detail §5, §11, §12, §14）
+
+title BGM の書き出し
+
+actor 人
+participant App
+participant Engine
+participant Instruments
+participant Reverb
+
+人 -> App : 「WAV で保存」
+App -> Engine : normalizeSong(song)
+App -> Engine : render(song, opts)
+loop パートごと（mute / solo を考える）
+  loop 音符ごと
+    Engine -> Engine : スウィングで開始と長さをずらす
+    Engine -> Instruments : renderNote / renderDrum
+    note right : ループ曲は余韻を曲の頭に回り込ませる
+  end
+  Engine -> Engine : 乾いた音と、リバーブへ送る音に分けて足す
+end
+Engine -> Reverb : process(送った音, loop)
+note right : ループ曲は入力を2周つなげて処理し、後半を使う
+Reverb --> Engine : 響き
+Engine -> Engine : 混ぜる → 音割れ防止 → 最大音量 0.75 にそろえる
+alt kind = loop
+  Engine --> App : 1つの音声
+else kind = jingle
+  Engine --> App : 余韻が消えるまで（最後 10ms で 0）
+else kind = introLoop
+  Engine --> App : intro と loop の2つ
+end
+opt 急げ版
+  App -> Engine : renderHurry(song, 倍率)
+end
+opt 強さレベル別
+  App -> Engine : renderLevels(song)
+  note right : 倍率は全体で1つ。ファイルごとにそろえない
+end
+App -> Engine : toWav(audio)
+App -> 人 : ファイルを保存
+
+@enduml
