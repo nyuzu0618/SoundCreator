@@ -24,14 +24,14 @@
 	'use strict';
 
 	const { SR, makeRng, WAVES, WAVE_GAIN, ENVS, DRUM_NAMES, midiToFreq, renderTone, renderDrum } = Instruments;
-	const { STEPS_PER_BAR } = Composer;
 	const TARGET_PEAK = 0.75;  // 書き出すときの最大音量（ゲームの効果音が聞こえるよう少し控えめ）
 
 	// ------------------------------------------------------------ 曲データ v2（docs/曲データ形式.md）
 	const SONG_VERSION = 2;
 	const OLD_FORMAT_MESSAGE = '古い形式なので読み込めません';
 	const SONG_KINDS = ['loop', 'jingle', 'introLoop'];
-	const METERS = { '4/4': { stepsPerBar: 16, stepsPerBeat: 4 }, '3/4': { stepsPerBar: 12, stepsPerBeat: 4 }, '6/8': { stepsPerBar: 12, stepsPerBeat: 6 } };
+	const METERS = {};  // 拍子ID → Composer.meterInfo（stepsPerBar・stepsPerBeat・beatsPerBar・strong）
+	for (const id of Composer.METER_IDS) METERS[id] = Composer.meterInfo(id);
 	const MAX_PARTS = 8;
 	const MAX_BARS = 64;
 	const BPM_RANGE = [30, 300];
@@ -59,6 +59,19 @@
 	}
 	function lengthSamples(song) { return Math.round(totalSteps(song) * stepSamples(song)); }
 	function lengthSeconds(song) { return lengthSamples(song) / SR; }
+
+	// スウィング（spec_detail §5）。音符の [始まり, 長さ]（ステップ、小数あり）を返す。
+	// 4/4・3/4 では拍の後半の8分（s % 4 === 2）を swing × 2 ステップ遅らせる。
+	// その位置で終わる音符（拍の頭から後半の8分までかかる音）は同じだけ伸ばす。6/8 と swing 0 はそのまま
+	function swingNote(song, s, l) {
+		const sw = song.meter === '6/8' ? 0 : song.swing || 0;
+		if (!(sw > 0)) return [s, l];
+		const d = sw * 2;
+		const off = (x) => ((x % 4) + 4) % 4 === 2;
+		const start = off(s) ? s + d : s;
+		const end = off(s + l) ? s + l + d : s + l;
+		return [start, Math.max(0.25, end - start)];
+	}
 
 	// 足りない項目に既定値を入れ、範囲外を丸めた「新しい」曲データを返す（元は変えない）。
 	// version 1 や形式違いは例外（メッセージをそのまま画面に出せる）
@@ -154,13 +167,14 @@
 			const env = ENVS[tr.params.env] || ENVS.normal;
 			for (const n of tr.notes) {
 				if (n.s < 0 || n.s >= total) continue;
-				const start = Math.round(n.s * ss);
+				const [ns, nl] = swingNote(song, n.s, n.l);  // 再生と書き出しだけ跳ねる（ピアノロールはそのまま）
+				const start = Math.round(ns * ss);
 				const vel = n.v === undefined ? 1 : n.v;
 				if (kit) {
 					if (n.p >= 0 && n.p < kit.length) renderDrum(left, right, start, n.p, tr.volume * vel, tr.pan, noise);
 				}
 				else {
-					const dur = Math.max(1, Math.round(n.l * ss * 0.92));
+					const dur = Math.max(1, Math.round(nl * ss * 0.92));
 					renderTone(left, right, start, dur, midiToFreq(n.p), tr.instrument, env,
 						tr.volume * vel * (WAVE_GAIN[tr.instrument] || 0.5), tr.pan);
 				}
@@ -200,19 +214,19 @@
 
 	const Engine = {
 		TARGET_PEAK, SONG_VERSION, SONG_KINDS, METERS, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS, DEFAULT_SONG, DEFAULT_PART,
-		normalizeSong, validateSong, stepsPerBar, stepSamples, totalSteps, lengthSamples, lengthSeconds, render, toWav,
+		normalizeSong, validateSong, stepsPerBar, stepSamples, totalSteps, lengthSamples, lengthSeconds, swingNote, render, toWav,
 	};
 
 	// これまでの公開 API（HTML・コマンド版・確認ツールが使う名前）をそのまま残す
 	return {
 		Instruments, Composer, Styles, Sfx, Engine,
-		SR, STEPS_PER_BAR, WAVES, ENVS, DRUM_NAMES,
+		SR, WAVES, ENVS, DRUM_NAMES,
 		KEY_NAMES: Composer.KEY_NAMES, TRACK_NAMES: Composer.TRACK_NAMES, KINDS: Composer.KINDS, RANGES: Composer.RANGES,
 		MOODS: Styles.MOODS, PRESETS: Styles.PRESETS, SE_WAVES: Sfx.WAVES, SE_PRESETS: Sfx.PRESETS,
 		MAJOR: Composer.MAJOR, MINOR: Composer.MINOR, BRIGHT_BPM_ADD: Styles.BRIGHT_BPM_ADD,
 		noteName: Composer.noteName, midiToFreq, totalSteps, lengthSamples, lengthSeconds, melodyBase: Composer.melodyBase,
 		makeRng, render, renderTone, toWav,
-		normalizeSong, validateSong, stepsPerBar, METERS, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS,
+		normalizeSong, validateSong, stepsPerBar, METERS, meterInfo: Composer.meterInfo, swingNote, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS,
 		generate: Composer.generate, regeneratePart: Composer.regeneratePart, renderSe: Sfx.render,
 	};
 });

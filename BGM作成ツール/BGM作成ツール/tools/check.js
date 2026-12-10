@@ -31,6 +31,14 @@ const TARGETS = [
 	{ type: 'same', id: 'title', seed: 101, wav: BASE_WAV },  // 02_01 のファイル分割・02_02 の v2 化で音が変わっていないか
 	// 02_02：今の3つの雰囲気 × シード 101～103（曲データ v2）
 	...['calm', 'bright', 'intense'].flatMap((mood) => [101, 102, 103].map((seed) => ({ type: 'mood', mood, seed }))),
+	{ type: 'test', file: './test_chords.js' },  // 02_03：音階と和音進行
+	// 02_04：拍子とスウィング（sec＝ループの長さの秒数。BPM120・8小節）
+	{ type: 'song', file: path.join(__dirname, 'samples', 'meter_3_4.json'), sec: 12 },
+	{ type: 'song', file: path.join(__dirname, 'samples', 'meter_6_8.json'), sec: 12 },
+	{ type: 'song', file: path.join(__dirname, 'samples', 'swing_4_4.json'), sec: 16 },
+	// 02_05：共通の作曲部（仮スタイル test_all で 4・16・64 小節）と、そのテスト
+	...[4, 16, 64].map((bars) => ({ type: 'def', style: 'test_all', seed: 101, bars })),
+	{ type: 'test', file: './test_generate.js' },
 ];
 
 // ------------------------------------------------------------ 曲を作る
@@ -140,6 +148,14 @@ function checkSong(name, song, out) {
 	return print(name, audio, check(audio, songKind(song), { ms }), ms);
 }
 
+// ループの長さ（秒）が拍子・BPM・小節数に合っているか
+function checkSeconds(name, song, sec) {
+	const got = E.lengthSeconds(E.normalizeSong(song));
+	const ok = Math.abs(got - sec) < 0.001;
+	console.log(`${ok ? 'OK' : 'NG'} ${name}: 長さ ${got.toFixed(3)} 秒（${sec} 秒のはず）`);
+	return ok;
+}
+
 function checkWav(file, kind) {
 	const a = readWav(file);
 	return print(path.basename(file), a, check(a, kind || 'loop'));
@@ -195,9 +211,15 @@ function main(argv) {
 		for (const t of TARGETS) {
 			if (t.type === 'style') ok = checkSong(`${t.id} シード${t.seed}`, songFromStyle(t.id, t.seed)) && ok;
 			else if (t.type === 'mood') ok = checkSong(`${t.mood} シード${t.seed}`, songFromMood(t.mood, t.seed)) && ok;
-			else if (t.type === 'song') ok = checkSong(path.basename(t.file), JSON.parse(fs.readFileSync(t.file, 'utf8'))) && ok;
+			else if (t.type === 'song') {
+				const song = JSON.parse(fs.readFileSync(t.file, 'utf8'));
+				ok = checkSong(path.basename(t.file), song) && ok;
+				if (t.sec !== undefined) ok = checkSeconds(path.basename(t.file), song, t.sec) && ok;
+			}
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
 			else if (t.type === 'same') ok = checkSame(t.id, t.seed, t.wav) && ok;
+			else if (t.type === 'test') ok = require(t.file).run() && ok;
+			else if (t.type === 'def') ok = checkSong(`${t.style} シード${t.seed} ${t.bars}小節`, E.generate({ style: t.style, seed: t.seed, key: 0, bars: t.bars })) && ok;
 		}
 		console.log(ok ? 'すべて OK' : 'NG があります');
 		return ok;
