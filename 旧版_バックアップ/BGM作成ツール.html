@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BGM作成ツール</title>
+<style>
+	:root {
+		--bg: #0c1224; --panel: #182038; --panel2: #243056; --line: #3a4256;
+		--text: #e8ecf5; --muted: #8890a0; --accent: #ffb020; --accent2: #40d0ff; --red: #ff5060; --green: #60e080;
+	}
+	* { box-sizing: border-box; }
+	body { margin: 0; background: var(--bg); color: var(--text); font-family: "Meiryo UI", "Yu Gothic UI", sans-serif; font-size: 14px; }
+	header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+	header h1 { margin: 0; font-size: 18px; color: var(--accent); }
+	.tabs button { background: none; border: none; color: var(--muted); font-size: 15px; padding: 6px 14px; cursor: pointer; border-bottom: 3px solid transparent; }
+	.tabs button.on { color: var(--text); border-color: var(--accent); }
+	main { display: none; }
+	main.on { display: flex; }
+	#bgm { height: calc(100vh - 52px); }
+	aside { width: 330px; min-width: 330px; overflow-y: auto; padding: 12px; background: var(--panel); border-right: 1px solid var(--line); }
+	section { margin-bottom: 16px; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+	section h2 { margin: 0 0 8px; font-size: 14px; color: var(--accent2); }
+	label.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+	label.row > span { color: var(--muted); white-space: nowrap; }
+	select, input[type=number], input[type=text] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; min-width: 0; }
+	select { max-width: 190px; }
+	input[type=number] { width: 80px; }
+	input[type=range] { width: 150px; }
+	button.btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+	button.btn:hover { border-color: var(--accent2); }
+	button.main { background: var(--accent); color: #111; border-color: var(--accent); font-weight: bold; }
+	button.wide { width: 100%; margin-top: 6px; }
+	.parts { display: flex; flex-direction: column; gap: 4px; }
+	.part { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+	.part.sel { background: var(--panel2); border-color: var(--accent2); }
+	.part .dot { width: 10px; height: 10px; border-radius: 50%; }
+	.part .name { flex: 1; }
+	.part label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 2px; }
+	.work { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+	.transport { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+	.transport .pos { font-variant-numeric: tabular-nums; color: var(--accent2); min-width: 150px; }
+	.hint { color: var(--muted); font-size: 12px; }
+	#rollWrap { flex: 1; overflow: auto; position: relative; }
+	#rollInner { display: flex; }
+	#keys { position: sticky; left: 0; z-index: 2; background: var(--panel); }
+	#toast { position: fixed; right: 16px; bottom: 16px; background: var(--accent); color: #111; padding: 10px 16px; border-radius: 8px; font-weight: bold; opacity: 0; transition: opacity .3s; pointer-events: none; max-width: 480px; }
+	#toast.show { opacity: 1; }
+	#se, #help { padding: 16px; gap: 16px; flex-wrap: wrap; align-content: flex-start; }
+	.secard { width: 360px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+	.secard h3 { margin: 0 0 6px; font-size: 15px; }
+	.secard .file { color: var(--muted); font-size: 12px; }
+	.secard textarea { width: 100%; height: 52px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: 12px monospace; }
+	#help article { max-width: 900px; line-height: 1.8; }
+	#help h2 { color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+	#help code { background: var(--panel2); padding: 1px 6px; border-radius: 4px; }
+	#help table { border-collapse: collapse; }
+	#help td, #help th { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
+	kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+</style>
+</head>
+<body>
+<header>
+	<h1>BGM作成ツール（タイピング検定）</h1>
+	<div class="tabs">
+		<button data-tab="bgm" class="on">BGM</button>
+		<button data-tab="se">効果音</button>
+		<button data-tab="help">使い方</button>
+	</div>
+</header>
+
+<!-- ============================== BGM ============================== -->
+<main id="bgm" class="on">
+	<aside>
+		<section>
+			<h2>① おまかせ生成</h2>
+			<label class="row"><span>おすすめ</span><select id="preset"></select></label>
+			<label class="row"><span>雰囲気</span><select id="mood"></select></label>
+			<label class="row"><span>テンポ（BPM）</span><input type="number" id="genBpm" min="50" max="220"></label>
+			<label class="row"><span>調</span><select id="genKey"></select></label>
+			<label class="row"><span>長さ</span><select id="genBars"><option value="8">8小節</option><option value="16">16小節</option><option value="24">24小節</option><option value="32">32小節</option></select></label>
+			<label class="row"><span>明るめにする</span><input type="checkbox" id="bright"></label>
+			<label class="row"><span>シード（曲の番号）</span><span><input type="number" id="seed" min="1" max="999999"> <button class="btn" id="dice" title="ランダムな番号にする">🎲</button></span></label>
+			<button class="btn main wide" id="generate">おまかせ生成</button>
+			<div class="hint">シードが同じなら同じ曲になります。気に入った番号はメモしておくと、あとで同じ曲を作れます。</div>
+		</section>
+
+		<section>
+			<h2>② パート</h2>
+			<div class="parts" id="parts"></div>
+			<div id="partEdit" style="margin-top:8px">
+				<label class="row"><span>音色</span><select id="wave"></select></label>
+				<label class="row"><span>音の長さ</span><select id="env"></select></label>
+				<label class="row"><span>音量</span><input type="range" id="vol" min="0" max="1" step="0.01"></label>
+				<label class="row"><span>左右</span><input type="range" id="pan" min="-1" max="1" step="0.05"></label>
+				<button class="btn wide" id="regenPart">このパートだけ作り直す</button>
+				<button class="btn wide" id="clearPart">このパートの音符をすべて消す</button>
+			</div>
+		</section>
+
+		<section>
+			<h2>③ 曲の設定</h2>
+			<label class="row"><span>曲名</span><input type="text" id="name" style="width:170px"></label>
+			<label class="row"><span>テンポ（BPM）</span><input type="number" id="bpm" min="50" max="220"></label>
+			<label class="row"><span>長さ</span><select id="bars"><option value="8">8小節</option><option value="16">16小節</option><option value="24">24小節</option><option value="32">32小節</option></select></label>
+			<label class="row"><span>全体の音量</span><input type="range" id="master" min="0.2" max="1.5" step="0.05"></label>
+			<div class="hint" id="songInfo"></div>
+		</section>
+
+		<section>
+			<h2>④ 保存</h2>
+			<label class="row"><span>ゲームのファイル名</span><select id="fileName"></select></label>
+			<label class="row" id="customRow" style="display:none"><span>ファイル名</span><input type="text" id="customName" value="bgm_custom" style="width:150px"></label>
+			<button class="btn main wide" id="saveWav">WAVで保存</button>
+			<button class="btn wide" id="saveJson">曲データを保存（あとで編集できる）</button>
+			<button class="btn wide" id="loadJson">曲データを読み込む</button>
+			<input type="file" id="fileInput" accept=".json" style="display:none">
+			<div class="hint">保存したWAVは、ゲームの <code>Assets\Sound</code> フォルダに入れてください（「使い方」タブ参照）。</div>
+		</section>
+	</aside>
+
+	<div class="work">
+		<div class="transport">
+			<button class="btn main" id="play">▶ 再生</button>
+			<button class="btn" id="stop">■ 停止</button>
+			<span class="pos" id="pos">0小節目</span>
+			<label>置く音の長さ
+				<select id="noteLen">
+					<option value="1">16分音符（1マス）</option><option value="2" selected>8分音符（2マス）</option>
+					<option value="4">4分音符（4マス）</option><option value="8">2分音符（8マス）</option><option value="16">全音符（16マス）</option>
+				</select>
+			</label>
+			<label><input type="checkbox" id="ghost" checked> 他のパートを薄く表示</label>
+			<button class="btn" id="undo" title="Ctrl+Z">↶ 元に戻す</button>
+			<button class="btn" id="redo" title="Ctrl+Y">↷ やり直す</button>
+			<span class="hint">マスをクリックで音符を置く／音符をクリックで消す　<kbd>Space</kbd> 再生・停止</span>
+		</div>
+		<div id="rollWrap"><div id="rollInner"><canvas id="keys"></canvas><canvas id="grid"></canvas></div></div>
+	</div>
+</main>
+
+<!-- ============================== 効果音 ============================== -->
+<main id="se">
+	<div style="width:100%" class="hint">ゲームの効果音を作ります。「音の並び」は <code>高さ(Hz):長さ(ミリ秒)</code> をカンマで区切って書きます（例：<code>880:60, 1320:110</code>）。
+		ドの高さは 523、レは 587、ミは 659、ソは 784、1オクターブ上のドは 1046 です。</div>
+	<div id="seList" style="display:flex; flex-wrap:wrap; gap:16px"></div>
+</main>
+
+<!-- ============================== 使い方 ============================== -->
+<main id="help">
+	<article>
+		<h2>このツールでできること</h2>
+		<p>タイピング検定ゲームのBGMと効果音を作って、WAVファイルで保存します。インストールは不要で、このファイルをブラウザ（Edge・Chrome など）で開くだけで使えます。音はすべてこのツールで作るので、著作権やクレジット表記の心配はありません。</p>
+
+		<h2>BGMの作り方</h2>
+		<ol>
+			<li><b>おまかせ生成</b>：「おすすめ」から作りたい曲（タイトル用・ゲーム用など）を選び、「おまかせ生成」を押します。雰囲気・テンポ・調・長さはおすすめに合わせて自動で入ります。</li>
+			<li><b>聞いてみる</b>：「▶ 再生」（または <kbd>Space</kbd>）。曲はくり返し再生されます（ゲームでもつなぎ目なくループします）。</li>
+			<li><b>気に入るまで作り直す</b>：
+				<ul>
+					<li>全体を変えたい → 🎲 でシードを変えて「おまかせ生成」</li>
+					<li>一部だけ変えたい → 「② パート」で選んで「このパートだけ作り直す」（例：メロディだけ変える）</li>
+					<li>音を細かく直したい → 右の画面（ピアノロール）で、マスをクリックすると音符を置けます。音符をクリックすると消えます</li>
+					<li>音色・音量 → 「② パート」で変更。M はそのパートを消音、S はそのパートだけ再生</li>
+				</ul>
+			</li>
+			<li><b>保存</b>：「ゲームのファイル名」を選んで「WAVで保存」。ブラウザのダウンロードフォルダに保存されます。あとで直せるように「曲データを保存」もしておくのがおすすめです。</li>
+		</ol>
+
+		<h2>ゲームに入れる方法</h2>
+		<ol>
+			<li>保存した WAV を、ゲームの <code>Assets\Sound</code> フォルダに入れます。
+				<ul>
+					<li>開発用：<code>タイピング検定ゲーム\TypingGame\Assets\Sound</code>（ビルドすると exe の横にもコピーされ、<code>make_dist.bat</code> で配布物にも入ります）</li>
+					<li>会場のPC：<code>タイピング検定\Assets\Sound</code>（exe の横）</li>
+				</ul>
+			</li>
+			<li>ゲームを起動し直すと反映されます。同じ名前の <code>.mp3</code> や <code>.ogg</code> がある場合は <code>.wav</code> が優先されます。</li>
+		</ol>
+		<table>
+			<tr><th>ファイル名</th><th>流れる場面</th></tr>
+			<tr><td>bgm_title</td><td>タイトル・難易度セレクト</td></tr>
+			<tr><td>bgm_game</td><td>ゲーム中</td></tr>
+			<tr><td>bgm_result</td><td>名前入力・リザルト</td></tr>
+			<tr><td>bgm_title2 / bgm_game_normal / bgm_game_hard</td><td>次の段階でゲーム側を対応予定（タイトル2曲目・ふつう用・むずかしい用）</td></tr>
+		</table>
+
+		<h2>用語</h2>
+		<ul>
+			<li><b>BPM</b>：1分間の拍の数。大きいほど速い曲になります（タイトルは 80～100、ゲームは 140～180 くらいがおすすめ）。</li>
+			<li><b>小節</b>：1小節 = 4拍 = ピアノロールの16マス。</li>
+			<li><b>シード</b>：おまかせ生成のもとになる番号。同じ条件・同じシードなら同じ曲ができます。</li>
+		</ul>
+	</article>
+</main>
+
+<div id="toast"></div>
+
+<script src="engine.js"></script>
+<script>
+'use strict';
+const E = BgmEngine;
+const $ = (id) => document.getElementById(id);
+const COLORS = { melody: '#ffb020', bass: '#40d0ff', chord: '#60e080', drums: '#ff7ab0' };
+const CELL_W = 20, CELL_H = 16, KEY_W = 90;
+
+let song = null;
+let selKind = 'melody';
+let undoStack = [], redoStack = [];
+
+// ------------------------------------------------------------ 共通
+function toast(msg) {
+	const t = $('toast');
+	t.textContent = msg;
+	t.classList.add('show');
+	clearTimeout(toast.timer);
+	toast.timer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function download(name, data, type) {
+	const blob = new Blob([data], { type });
+	const a = document.createElement('a');
+	a.href = URL.createObjectURL(blob);
+	a.download = name;
+	document.body.appendChild(a);
+	a.click();
+	setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function track(kind) { return song.tracks.find((t) => t.kind === kind); }
+function snapshot() {
+	undoStack.push(JSON.stringify(song));
+	if (undoStack.length > 100) undoStack.shift();
+	redoStack = [];
+}
+function changed() {
+	drawRoll();
+	refreshSongInfo();
+	if (player.playing) player.restartSoon();
+}
+
+// ------------------------------------------------------------ 再生
+const player = {
+	ctx: null, src: null, buffer: null, playing: false, startAt: 0, offset: 0, timer: 0,
+	ensure() { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); },
+	build() {
+		const r = E.render(song);
+		const b = this.ctx.createBuffer(2, r.left.length, r.sampleRate);
+		b.copyToChannel(r.left, 0); b.copyToChannel(r.right, 1);
+		this.buffer = b;
+	},
+	position() {
+		if (!this.playing || !this.buffer) return this.offset;
+		return (this.ctx.currentTime - this.startAt + this.offset) % this.buffer.duration;
+	},
+	play(from) {
+		this.ensure();
+		if (this.ctx.state === 'suspended') this.ctx.resume();
+		this.stopSource();
+		this.build();
+		this.offset = Math.min(from || 0, this.buffer.duration - 0.01);
+		const src = this.ctx.createBufferSource();
+		src.buffer = this.buffer; src.loop = true;
+		src.connect(this.ctx.destination);
+		src.start(0, this.offset);
+		this.src = src; this.startAt = this.ctx.currentTime; this.playing = true;
+		$('play').textContent = '▶ 再生中';
+		tick();
+	},
+	stopSource() { if (this.src) { try { this.src.stop(); } catch (e) { } this.src.disconnect(); this.src = null; } },
+	stop() { this.stopSource(); this.playing = false; this.offset = 0; $('play').textContent = '▶ 再生'; drawRoll(); updatePos(); },
+	// 編集したら少し待ってから、同じ位置から再生し直す
+	restartSoon() {
+		clearTimeout(this.timer);
+		this.timer = setTimeout(() => { if (this.playing) this.play(this.position()); }, 250);
+	},
+	// 1音だけ鳴らす（音符を置いたとき）
+	preview(tr, pitch) {
+		this.ensure();
+		if (this.ctx.state === 'suspended') this.ctx.resume();
+		const tmp = { bpm: song.bpm, bars: 1, master: song.master, tracks: [Object.assign({}, tr, { mute: false, solo: false, notes: [{ s: 0, l: 2, p: pitch, v: 1 }] })] };
+		const r = E.render(tmp);
+		const n = Math.min(r.left.length, Math.round(E.SR * 0.6));
+		const b = this.ctx.createBuffer(2, n, r.sampleRate);
+		b.copyToChannel(r.left.subarray(0, n), 0); b.copyToChannel(r.right.subarray(0, n), 1);
+		const s = this.ctx.createBufferSource(); s.buffer = b;
+		const g = this.ctx.createGain(); g.gain.value = 0.6;
+		s.connect(g); g.connect(this.ctx.destination); s.start();
+	},
+	playBuffer(r) {
+		this.ensure();
+		if (this.ctx.state === 'suspended') this.ctx.resume();
+		const b = this.ctx.createBuffer(2, r.left.length, r.sampleRate);
+		b.copyToChannel(r.left, 0); b.copyToChannel(r.right, 1);
+		const s = this.ctx.createBufferSource(); s.buffer = b; s.connect(this.ctx.destination); s.start();
+	},
+};
+
+function stepDur() { return 60 / song.bpm / 4; }
+function updatePos() {
+	const sec = player.position();
+	const step = Math.floor(sec / stepDur());
+	$('pos').textContent = `${Math.floor(step / 16) + 1}小節目 ${(Math.floor(step % 16 / 4) + 1)}拍　${sec.toFixed(1)}秒 / ${E.lengthSeconds(song).toFixed(1)}秒`;
+}
+function tick() {
+	if (!player.playing) return;
+	updatePos();
+	drawRoll();
+	// 再生位置が見えるように自動でスクロール
+	const x = player.position() / stepDur() * CELL_W;
+	const w = $('rollWrap');
+	if (x < w.scrollLeft || x > w.scrollLeft + w.clientWidth - KEY_W - 40) w.scrollLeft = Math.max(0, x - 40);
+	requestAnimationFrame(tick);
+}
+
+// ------------------------------------------------------------ ピアノロール
+function rows() {
+	const [lo, hi] = E.RANGES[selKind];
+	const r = [];
+	for (let p = hi; p >= lo; p--) r.push(p);
+	return r;
+}
+function scaleSet() {
+	const g = song.gen || { mood: 'bright', key: 0 };
+	const sc = (E.MOODS[g.mood] || E.MOODS.bright).minor && !g.bright ? E.MINOR : E.MAJOR;
+	return { key: g.key || 0, set: new Set(sc.map((x) => (x + (g.key || 0)) % 12)) };
+}
+function drawRoll() {
+	if (!song) return;
+	const rs = rows();
+	const steps = E.totalSteps(song);
+	const W = steps * CELL_W, H = rs.length * CELL_H;
+	const grid = $('grid'), keys = $('keys');
+	if (grid.width !== W || grid.height !== H) { grid.width = W; grid.height = H; }
+	if (keys.width !== KEY_W || keys.height !== H) { keys.width = KEY_W; keys.height = H; }
+	const g = grid.getContext('2d'), k = keys.getContext('2d');
+	const { key, set } = scaleSet();
+	const isDrum = selKind === 'drums';
+
+	// 行の背景（音階の音は明るく、主音はさらに明るく）
+	rs.forEach((p, i) => {
+		const inScale = isDrum || set.has(p % 12);
+		g.fillStyle = isDrum ? (i % 2 ? '#141c33' : '#18213b') : (p % 12 === key ? '#243056' : inScale ? '#1a2440' : '#0f1529');
+		g.fillRect(0, i * CELL_H, W, CELL_H);
+		k.fillStyle = isDrum ? '#243056' : (p % 12 === key ? '#34406a' : inScale ? '#243056' : '#141a2e');
+		k.fillRect(0, i * CELL_H, KEY_W, CELL_H);
+		k.fillStyle = inScale ? '#e8ecf5' : '#6c7486';
+		k.font = '12px "Meiryo UI"';
+		k.fillText(isDrum ? E.DRUM_NAMES[p] : E.noteName(p), 6, i * CELL_H + 12);
+	});
+	// 縦線（拍と小節）
+	for (let s = 0; s <= steps; s++) {
+		g.fillStyle = s % 16 === 0 ? '#8890a0' : s % 4 === 0 ? '#3a4256' : '#1e2640';
+		g.fillRect(s * CELL_W, 0, 1, H);
+		if (s % 16 === 0 && s < steps) { g.fillStyle = '#8890a0'; g.font = '11px sans-serif'; g.fillText(String(s / 16 + 1), s * CELL_W + 3, 11); }
+	}
+	const rowOf = (p) => rs.indexOf(p);
+	// 他のパートを薄く
+	if ($('ghost').checked && !isDrum) {
+		for (const tr of song.tracks) {
+			if (tr.kind === selKind || tr.kind === 'drums') continue;
+			g.globalAlpha = 0.18; g.fillStyle = COLORS[tr.kind];
+			for (const n of tr.notes) { const r = rowOf(n.p); if (r >= 0) g.fillRect(n.s * CELL_W + 1, r * CELL_H + 3, n.l * CELL_W - 2, CELL_H - 6); }
+			g.globalAlpha = 1;
+		}
+	}
+	// 選んでいるパートの音符
+	const tr = track(selKind);
+	g.fillStyle = COLORS[selKind];
+	for (const n of tr.notes) {
+		const r = rowOf(n.p);
+		if (r < 0) continue;
+		g.globalAlpha = 0.45 + 0.55 * (n.v === undefined ? 1 : n.v);
+		g.fillRect(n.s * CELL_W + 1, r * CELL_H + 1, n.l * CELL_W - 2, CELL_H - 2);
+	}
+	g.globalAlpha = 1;
+	// 再生位置
+	if (player.playing) {
+		const x = player.position() / stepDur() * CELL_W;
+		g.fillStyle = '#ffffff'; g.fillRect(x, 0, 2, H);
+	}
+}
+$('grid').addEventListener('mousedown', (ev) => {
+	if (!song) return;
+	const rect = ev.target.getBoundingClientRect();
+	const step = Math.floor((ev.clientX - rect.left) / CELL_W);
+	const row = Math.floor((ev.clientY - rect.top) / CELL_H);
+	const p = rows()[row];
+	if (p === undefined || step < 0 || step >= E.totalSteps(song)) return;
+	const tr = track(selKind);
+	const hit = tr.notes.findIndex((n) => n.p === p && step >= n.s && step < n.s + n.l);
+	snapshot();
+	if (hit >= 0 || ev.button === 2) {
+		if (hit >= 0) tr.notes.splice(hit, 1);
+	}
+	else {
+		const len = selKind === 'drums' ? 1 : Math.min(Number($('noteLen').value), E.totalSteps(song) - step);
+		tr.notes.push({ s: step, l: len, p, v: 1 });
+		if (!player.playing) player.preview(tr, p);
+	}
+	changed();
+});
+$('grid').addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ------------------------------------------------------------ 画面の値
+function fillSelect(sel, entries) {
+	sel.innerHTML = '';
+	for (const [v, label] of entries) { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); }
+}
+function refreshParts() {
+	const box = $('parts');
+	box.innerHTML = '';
+	for (const tr of song.tracks) {
+		const d = document.createElement('div');
+		d.className = 'part' + (tr.kind === selKind ? ' sel' : '');
+		d.innerHTML = `<span class="dot" style="background:${COLORS[tr.kind]}"></span><span class="name">${tr.name}（${tr.notes.length}音）</span>` +
+			`<label title="消音"><input type="checkbox" data-k="mute" ${tr.mute ? 'checked' : ''}>M</label>` +
+			`<label title="このパートだけ再生"><input type="checkbox" data-k="solo" ${tr.solo ? 'checked' : ''}>S</label>`;
+		d.addEventListener('click', (ev) => {
+			if (ev.target.tagName === 'INPUT') { tr[ev.target.dataset.k] = ev.target.checked; changed(); return; }
+			if (ev.target.tagName === 'LABEL') return;
+			selKind = tr.kind;
+			refreshParts();
+			drawRoll();
+		});
+		box.appendChild(d);
+	}
+	const tr = track(selKind);
+	const isDrum = selKind === 'drums';
+	$('wave').disabled = isDrum; $('env').disabled = isDrum;
+	$('wave').value = tr.wave || 'square';
+	$('env').value = tr.env || 'normal';
+	$('vol').value = tr.volume;
+	$('pan').value = tr.pan;
+}
+function refreshSong() {
+	$('name').value = song.name;
+	$('bpm').value = song.bpm;
+	$('bars').value = song.bars;
+	$('master').value = song.master;
+	refreshParts();
+	refreshSongInfo();
+	drawRoll();
+}
+function refreshSongInfo() {
+	const g = song.gen || {};
+	const mood = E.MOODS[g.mood];
+	$('songInfo').textContent = `${E.lengthSeconds(song).toFixed(1)}秒でループ　` +
+		(mood ? `雰囲気：${mood.label}${g.bright ? '（明るめ）' : ''}　調：${E.KEY_NAMES[g.key]}${mood.minor && !g.bright ? '短調' : '長調'}　シード：${g.seed}` : '');
+}
+function applyPreset() {
+	const p = E.PRESETS[$('preset').value];
+	if (!p) return;
+	$('mood').value = p.mood; $('genBpm').value = p.bpm + ($('bright').checked ? E.BRIGHT_BPM_ADD : 0); $('genKey').value = p.key; $('genBars').value = p.bars;
+	$('fileName').value = p.file;
+	$('customRow').style.display = 'none';
+}
+
+function doGenerate() {
+	if (song) snapshot();
+	const p = E.PRESETS[$('preset').value];
+	song = E.generate({
+		mood: $('mood').value, bpm: Number($('genBpm').value) || 120, key: Number($('genKey').value), bars: Number($('genBars').value),
+		seed: Number($('seed').value) || 1, name: (p ? p.label.replace(/※.*/, '').trim() : '') + ($('bright').checked ? '（明るめ）' : ''),
+		bright: $('bright').checked,
+	});
+	refreshSong();
+	if (player.playing) player.play(0);
+	toast('曲を作りました。▶ 再生で聞いてみてください');
+}
+
+// ------------------------------------------------------------ イベント
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+	document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+	document.querySelectorAll('main').forEach((m) => m.classList.toggle('on', m.id === b.dataset.tab));
+}));
+$('preset').addEventListener('change', applyPreset);
+$('bright').addEventListener('change', applyPreset);  // テンポのおすすめを合わせる
+$('dice').addEventListener('click', () => { $('seed').value = 1 + Math.floor(Math.random() * 99999); });
+$('generate').addEventListener('click', doGenerate);
+$('wave').addEventListener('change', () => { snapshot(); track(selKind).wave = $('wave').value; changed(); player.preview(track(selKind), selKind === 'bass' ? 48 : 72); });
+$('env').addEventListener('change', () => { snapshot(); track(selKind).env = $('env').value; changed(); });
+$('vol').addEventListener('change', () => { snapshot(); track(selKind).volume = Number($('vol').value); changed(); });
+$('pan').addEventListener('change', () => { snapshot(); track(selKind).pan = Number($('pan').value); changed(); });
+$('regenPart').addEventListener('click', () => {
+	snapshot();
+	// たまたま同じ型になったときは、変わるまで作り直す
+	const before = JSON.stringify(track(selKind).notes);
+	for (let i = 0; i < 20; i++) {
+		E.regeneratePart(song, selKind, 1 + Math.floor(Math.random() * 999999));
+		if (JSON.stringify(track(selKind).notes) !== before) break;
+	}
+	refreshParts(); changed();
+	toast(`${track(selKind).name}だけ作り直しました`);
+});
+$('clearPart').addEventListener('click', () => {
+	if (!confirm(`${track(selKind).name}の音符をすべて消しますか？`)) return;
+	snapshot(); track(selKind).notes = []; refreshParts(); changed();
+});
+$('name').addEventListener('change', () => { snapshot(); song.name = $('name').value; });
+$('bpm').addEventListener('change', () => { snapshot(); song.bpm = Math.max(50, Math.min(220, Number($('bpm').value) || 120)); $('bpm').value = song.bpm; changed(); });
+$('master').addEventListener('change', () => { snapshot(); song.master = Number($('master').value); changed(); });
+$('bars').addEventListener('change', () => {
+	snapshot();
+	song.bars = Number($('bars').value);
+	const total = E.totalSteps(song);
+	for (const tr of song.tracks) {
+		tr.notes = tr.notes.filter((n) => n.s < total);
+		for (const n of tr.notes) n.l = Math.min(n.l, total - n.s);
+	}
+	refreshParts(); changed();
+});
+$('fileName').addEventListener('change', () => { $('customRow').style.display = $('fileName').value === '__custom' ? '' : 'none'; });
+function fileBase() {
+	const v = $('fileName').value;
+	return v === '__custom' ? ($('customName').value.trim() || 'bgm_custom').replace(/[\\/:*?"<>|]/g, '_') : v;
+}
+$('saveWav').addEventListener('click', () => {
+	const r = E.render(song);
+	download(fileBase() + '.wav', E.toWav(r.left, r.right), 'audio/wav');
+	toast(`${fileBase()}.wav を保存しました（${E.lengthSeconds(song).toFixed(1)}秒）。ゲームの Assets\\Sound に入れてください`);
+});
+$('saveJson').addEventListener('click', () => {
+	download(fileBase() + '.json', JSON.stringify(song, null, 1), 'application/json');
+	toast(`${fileBase()}.json（曲データ）を保存しました`);
+});
+$('loadJson').addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', () => {
+	const f = $('fileInput').files[0];
+	if (!f) return;
+	const reader = new FileReader();
+	reader.onload = () => {
+		try {
+			const s = JSON.parse(reader.result);
+			if (!s.tracks || !s.bpm || !s.bars) throw new Error('曲データではありません');
+			for (const kind of E.KINDS) if (!s.tracks.find((t) => t.kind === kind)) throw new Error(kind + ' のパートがありません');
+			if (song) snapshot();
+			song = s;
+			refreshSong();
+			const base = f.name.replace(/\.json$/i, '');
+			if ([...$('fileName').options].some((o) => o.value === base)) $('fileName').value = base;
+			toast(`${f.name} を読み込みました`);
+		}
+		catch (e) { alert('読み込めませんでした：' + e.message); }
+		$('fileInput').value = '';
+	};
+	reader.readAsText(f);
+});
+$('play').addEventListener('click', () => player.play(player.position()));
+$('stop').addEventListener('click', () => player.stop());
+$('ghost').addEventListener('change', drawRoll);
+function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify(song)); song = JSON.parse(undoStack.pop()); refreshSong(); changed(); }
+function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify(song)); song = JSON.parse(redoStack.pop()); refreshSong(); changed(); }
+$('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
+document.addEventListener('keydown', (ev) => {
+	if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+	if (ev.code === 'Space') { ev.preventDefault(); if (player.playing) player.stop(); else player.play(0); }
+	if (ev.ctrlKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); undo(); }
+	if (ev.ctrlKey && ev.key.toLowerCase() === 'y') { ev.preventDefault(); redo(); }
+});
+
+// ------------------------------------------------------------ 効果音
+function parseNotes(text) {
+	const out = [];
+	for (const part of text.split(/[,、\n]/)) {
+		const m = part.trim().match(/^(\d+(?:\.\d+)?)\s*[:：]\s*(\d+)$/);
+		if (m) out.push([Number(m[1]), Number(m[2])]);
+		else if (part.trim()) throw new Error('「' + part.trim() + '」の書き方が違います（例 880:60）');
+	}
+	if (!out.length) throw new Error('音がありません');
+	return out;
+}
+function buildSeCards() {
+	const list = $('seList');
+	E.SE_PRESETS.forEach((preset) => {
+		const se = JSON.parse(JSON.stringify(preset));
+		const card = document.createElement('div');
+		card.className = 'secard';
+		card.innerHTML = `<h3>${se.label}</h3><div class="file">${se.file}.wav</div>
+			<label class="row"><span>音色</span><select class="w"></select></label>
+			<label class="row"><span>音の並び</span></label><textarea class="n"></textarea>
+			<label class="row"><span>音量</span><input type="range" class="v" min="0.05" max="1" step="0.05"></label>
+			<label class="row"><span>音の高さの変化</span><input type="range" class="sl" min="0.5" max="2" step="0.05"></label>
+			<label class="row"><span>ノイズ（ザラザラ感）</span><input type="range" class="nz" min="0" max="0.8" step="0.05"></label>
+			<div style="display:flex; gap:6px; margin-top:6px">
+				<button class="btn main p">▶ 試聴</button><button class="btn s">WAVで保存</button><button class="btn r">元に戻す</button>
+			</div>`;
+		const q = (c) => card.querySelector(c);
+		fillSelect(q('.w'), Object.entries(E.SE_WAVES));
+		const show = () => {
+			q('.w').value = se.wave; q('.n').value = se.notes.map(([f, ms]) => `${f}:${ms}`).join(', ');
+			q('.v').value = se.volume; q('.sl').value = se.slide; q('.nz').value = se.noise;
+		};
+		const read = () => {
+			se.wave = q('.w').value; se.notes = parseNotes(q('.n').value);
+			se.volume = Number(q('.v').value); se.slide = Number(q('.sl').value); se.noise = Number(q('.nz').value);
+		};
+		show();
+		q('.p').addEventListener('click', () => { try { read(); player.playBuffer(E.renderSe(se)); } catch (e) { alert(e.message); } });
+		q('.s').addEventListener('click', () => {
+			try { read(); const r = E.renderSe(se); download(se.file + '.wav', E.toWav(r.left, r.right), 'audio/wav'); toast(`${se.file}.wav を保存しました`); }
+			catch (e) { alert(e.message); }
+		});
+		q('.r').addEventListener('click', () => { Object.assign(se, JSON.parse(JSON.stringify(preset))); show(); });
+		list.appendChild(card);
+	});
+}
+
+// ------------------------------------------------------------ はじめに
+fillSelect($('preset'), E.PRESETS.map((p, i) => [i, p.label]));
+fillSelect($('mood'), Object.entries(E.MOODS).map(([k, m]) => [k, m.label]));
+fillSelect($('genKey'), E.KEY_NAMES.map((n, i) => [i, n]));
+fillSelect($('wave'), Object.entries(E.WAVES));
+fillSelect($('env'), Object.entries(E.ENVS).map(([k, v]) => [k, v.label]));
+fillSelect($('fileName'), E.PRESETS.map((p) => [p.file, p.file + '.wav']).concat([['__custom', 'その他（名前を入力）']]));
+$('seed').value = 101;
+applyPreset();
+doGenerate();
+undoStack = [];
+buildSeCards();
+</script>
+</body>
+</html>

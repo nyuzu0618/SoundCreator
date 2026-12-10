@@ -1,0 +1,6 @@
+{
+  "name": "bgm-tool",
+  "private": true,
+  "type": "commonjs",
+  "description": "タイピング検定 BGM作成ツール（render_cli.js を Node.js で動かすための設定）"
+}

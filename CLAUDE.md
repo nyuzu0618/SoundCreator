@@ -129,6 +129,8 @@ _削除予定/                    消してよいか人の確認を待つファ�
 コマンド：本体フォルダーの全 JS に `node --check`（01_02 以降は `node tools/check.js all` も）
 ```
 Get-ChildItem "BGM作成ツール\BGM作成ツール" -Recurse -Filter *.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE) { "NG: $($_.Name)" } }
+Push-Location "BGM作成ツール\BGM作成ツール"; node tools/check.js all; Pop-Location
 ```
+`tools/check.js all` は基準を外れると終了コード 1。他の使い方は check.js 先頭のコメント（song / style / wav / levels）。
 ※ インストール直後のシェルでは PATH が古いことがある。`node` が見つからなければ先に
 `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`
