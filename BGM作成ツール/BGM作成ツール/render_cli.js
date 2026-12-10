@@ -3,7 +3,7 @@
  *   node render_cli.js generate <おすすめのID> <シード> <曲データの保存先フォルダ> <WAVの保存先フォルダ> [bright]
  *       bright を付けると「明るめ」で作る（テンポも少し速くなる）
  *       例）node render_cli.js generate title 101 曲データ ..\TypingGame\Assets\Sound
- *   node render_cli.js render <曲データ.json> <出力.wav>
+ *   node render_cli.js render <曲データ.json> <出力.wav>   … 曲データは v2 の形（version 1 は読み込めない）
  *   node render_cli.js se <WAVの保存先フォルダ>      … 効果音をすべて書き出す
  * 書き出した音の長さ・最大音量・ループのつなぎ目の段差を表示する。
  */
@@ -49,7 +49,10 @@ if (cmd === 'generate') {
 }
 else if (cmd === 'render') {
 	const [songFile, out] = args;
-	const song = JSON.parse(fs.readFileSync(songFile, 'utf8'));
+	const raw = JSON.parse(fs.readFileSync(songFile, 'utf8'));
+	const errs = E.validateSong(raw);
+	if (errs.length) throw new Error(path.basename(songFile) + ' を読み込めません：' + errs.join(' / '));
+	const song = E.normalizeSong(raw);
 	const r = E.render(song);
 	stats(path.basename(songFile), r);
 	writeWav(out, r);

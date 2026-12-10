@@ -196,6 +196,10 @@
 
 <div id="toast"></div>
 
+<script src="instruments.js"></script>
+<script src="composer.js"></script>
+<script src="styles.js"></script>
+<script src="sfx.js"></script>
 <script src="engine.js"></script>
 <script>
 'use strict';
@@ -205,7 +209,7 @@ const COLORS = { melody: '#ffb020', bass: '#40d0ff', chord: '#60e080', drums: '#
 const CELL_W = 20, CELL_H = 16, KEY_W = 90;
 
 let song = null;
-let selKind = 'melody';
+let selKind = 'melody';  // 選んでいるパートの id
 let undoStack = [], redoStack = [];
 
 // ------------------------------------------------------------ 共通
@@ -225,7 +229,10 @@ function download(name, data, type) {
 	a.click();
 	setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-function track(kind) { return song.tracks.find((t) => t.kind === kind); }
+function track(id) { return song.parts.find((t) => t.id === id) || song.parts[0]; }
+function isDrumPart(tr) { return !!E.KITS[tr.instrument]; }
+function partColor(tr) { return COLORS[tr.role] || '#c0a0ff'; }
+function beatSteps() { return (E.METERS[song.meter] || E.METERS['4/4']).stepsPerBeat; }
 function snapshot() {
 	undoStack.push(JSON.stringify(song));
 	if (undoStack.length > 100) undoStack.shift();
@@ -276,7 +283,7 @@ const player = {
 	preview(tr, pitch) {
 		this.ensure();
 		if (this.ctx.state === 'suspended') this.ctx.resume();
-		const tmp = { bpm: song.bpm, bars: 1, master: song.master, tracks: [Object.assign({}, tr, { mute: false, solo: false, notes: [{ s: 0, l: 2, p: pitch, v: 1 }] })] };
+		const tmp = { version: 2, bpm: song.bpm, meter: song.meter, bars: 1, master: song.master, parts: [Object.assign({}, tr, { mute: false, solo: false, notes: [{ s: 0, l: 2, p: pitch, v: 1 }] })] };
 		const r = E.render(tmp);
 		const n = Math.min(r.left.length, Math.round(E.SR * 0.6));
 		const b = this.ctx.createBuffer(2, n, r.sampleRate);
@@ -298,7 +305,8 @@ function stepDur() { return 60 / song.bpm / 4; }
 function updatePos() {
 	const sec = player.position();
 	const step = Math.floor(sec / stepDur());
-	$('pos').textContent = `${Math.floor(step / 16) + 1}小節目 ${(Math.floor(step % 16 / 4) + 1)}拍　${sec.toFixed(1)}秒 / ${E.lengthSeconds(song).toFixed(1)}秒`;
+	const spb = E.stepsPerBar(song);
+	$('pos').textContent = `${Math.floor(step / spb) + 1}小節目 ${(Math.floor(step % spb / beatSteps()) + 1)}拍　${sec.toFixed(1)}秒 / ${E.lengthSeconds(song).toFixed(1)}秒`;
 }
 function tick() {
 	if (!player.playing) return;
@@ -313,7 +321,8 @@ function tick() {
 
 // ------------------------------------------------------------ ピアノロール
 function rows() {
-	const [lo, hi] = E.RANGES[selKind];
+	const tr = track(selKind);
+	const [lo, hi] = isDrumPart(tr) ? [0, E.KITS[tr.instrument].length - 1] : (E.RANGES[tr.role] || E.RANGES.melody);
 	const r = [];
 	for (let p = hi; p >= lo; p--) r.push(p);
 	return r;
@@ -333,7 +342,9 @@ function drawRoll() {
 	if (keys.width !== KEY_W || keys.height !== H) { keys.width = KEY_W; keys.height = H; }
 	const g = grid.getContext('2d'), k = keys.getContext('2d');
 	const { key, set } = scaleSet();
-	const isDrum = selKind === 'drums';
+	const cur = track(selKind);
+	const isDrum = isDrumPart(cur);
+	const spb = E.stepsPerBar(song), beat = beatSteps();
 
 	// 行の背景（音階の音は明るく、主音はさらに明るく）
 	rs.forEach((p, i) => {
@@ -344,28 +355,27 @@ function drawRoll() {
 		k.fillRect(0, i * CELL_H, KEY_W, CELL_H);
 		k.fillStyle = inScale ? '#e8ecf5' : '#6c7486';
 		k.font = '12px "Meiryo UI"';
-		k.fillText(isDrum ? E.DRUM_NAMES[p] : E.noteName(p), 6, i * CELL_H + 12);
+		k.fillText(isDrum ? E.KITS[cur.instrument][p] : E.noteName(p), 6, i * CELL_H + 12);
 	});
 	// 縦線（拍と小節）
 	for (let s = 0; s <= steps; s++) {
-		g.fillStyle = s % 16 === 0 ? '#8890a0' : s % 4 === 0 ? '#3a4256' : '#1e2640';
+		g.fillStyle = s % spb === 0 ? '#8890a0' : s % beat === 0 ? '#3a4256' : '#1e2640';
 		g.fillRect(s * CELL_W, 0, 1, H);
-		if (s % 16 === 0 && s < steps) { g.fillStyle = '#8890a0'; g.font = '11px sans-serif'; g.fillText(String(s / 16 + 1), s * CELL_W + 3, 11); }
+		if (s % spb === 0 && s < steps) { g.fillStyle = '#8890a0'; g.font = '11px sans-serif'; g.fillText(String(s / spb + 1), s * CELL_W + 3, 11); }
 	}
 	const rowOf = (p) => rs.indexOf(p);
 	// 他のパートを薄く
 	if ($('ghost').checked && !isDrum) {
-		for (const tr of song.tracks) {
-			if (tr.kind === selKind || tr.kind === 'drums') continue;
-			g.globalAlpha = 0.18; g.fillStyle = COLORS[tr.kind];
+			for (const tr of song.parts) {
+			if (tr.id === cur.id || isDrumPart(tr)) continue;
+			g.globalAlpha = 0.18; g.fillStyle = partColor(tr);
 			for (const n of tr.notes) { const r = rowOf(n.p); if (r >= 0) g.fillRect(n.s * CELL_W + 1, r * CELL_H + 3, n.l * CELL_W - 2, CELL_H - 6); }
 			g.globalAlpha = 1;
 		}
 	}
 	// 選んでいるパートの音符
-	const tr = track(selKind);
-	g.fillStyle = COLORS[selKind];
-	for (const n of tr.notes) {
+	g.fillStyle = partColor(cur);
+	for (const n of cur.notes) {
 		const r = rowOf(n.p);
 		if (r < 0) continue;
 		g.globalAlpha = 0.45 + 0.55 * (n.v === undefined ? 1 : n.v);
@@ -392,7 +402,7 @@ $('grid').addEventListener('mousedown', (ev) => {
 		if (hit >= 0) tr.notes.splice(hit, 1);
 	}
 	else {
-		const len = selKind === 'drums' ? 1 : Math.min(Number($('noteLen').value), E.totalSteps(song) - step);
+		const len = isDrumPart(tr) ? 1 : Math.min(Number($('noteLen').value), E.totalSteps(song) - step);
 		tr.notes.push({ s: step, l: len, p, v: 1 });
 		if (!player.playing) player.preview(tr, p);
 	}
@@ -408,30 +418,31 @@ function fillSelect(sel, entries) {
 function refreshParts() {
 	const box = $('parts');
 	box.innerHTML = '';
-	for (const tr of song.tracks) {
+	for (const tr of song.parts) {
 		const d = document.createElement('div');
-		d.className = 'part' + (tr.kind === selKind ? ' sel' : '');
-		d.innerHTML = `<span class="dot" style="background:${COLORS[tr.kind]}"></span><span class="name">${tr.name}（${tr.notes.length}音）</span>` +
+		d.className = 'part' + (tr.id === selKind ? ' sel' : '');
+		d.innerHTML = `<span class="dot" style="background:${partColor(tr)}"></span><span class="name">${tr.name}（${tr.notes.length}音）</span>` +
 			`<label title="消音"><input type="checkbox" data-k="mute" ${tr.mute ? 'checked' : ''}>M</label>` +
 			`<label title="このパートだけ再生"><input type="checkbox" data-k="solo" ${tr.solo ? 'checked' : ''}>S</label>`;
 		d.addEventListener('click', (ev) => {
 			if (ev.target.tagName === 'INPUT') { tr[ev.target.dataset.k] = ev.target.checked; changed(); return; }
 			if (ev.target.tagName === 'LABEL') return;
-			selKind = tr.kind;
+			selKind = tr.id;
 			refreshParts();
 			drawRoll();
 		});
 		box.appendChild(d);
 	}
 	const tr = track(selKind);
-	const isDrum = selKind === 'drums';
+	const isDrum = isDrumPart(tr);
 	$('wave').disabled = isDrum; $('env').disabled = isDrum;
-	$('wave').value = tr.wave || 'square';
-	$('env').value = tr.env || 'normal';
+	$('wave').value = E.WAVES[tr.instrument] ? tr.instrument : 'square';
+	$('env').value = tr.params.env || 'normal';
 	$('vol').value = tr.volume;
 	$('pan').value = tr.pan;
 }
 function refreshSong() {
+	if (!song.parts.some((t) => t.id === selKind)) selKind = song.parts[0].id;
 	$('name').value = song.name;
 	$('bpm').value = song.bpm;
 	$('bars').value = song.bars;
@@ -476,8 +487,8 @@ $('preset').addEventListener('change', applyPreset);
 $('bright').addEventListener('change', applyPreset);  // テンポのおすすめを合わせる
 $('dice').addEventListener('click', () => { $('seed').value = 1 + Math.floor(Math.random() * 99999); });
 $('generate').addEventListener('click', doGenerate);
-$('wave').addEventListener('change', () => { snapshot(); track(selKind).wave = $('wave').value; changed(); player.preview(track(selKind), selKind === 'bass' ? 48 : 72); });
-$('env').addEventListener('change', () => { snapshot(); track(selKind).env = $('env').value; changed(); });
+$('wave').addEventListener('change', () => { snapshot(); track(selKind).instrument = $('wave').value; changed(); player.preview(track(selKind), track(selKind).role === 'bass' ? 48 : 72); });
+$('env').addEventListener('change', () => { snapshot(); track(selKind).params.env = $('env').value; changed(); });
 $('vol').addEventListener('change', () => { snapshot(); track(selKind).volume = Number($('vol').value); changed(); });
 $('pan').addEventListener('change', () => { snapshot(); track(selKind).pan = Number($('pan').value); changed(); });
 $('regenPart').addEventListener('click', () => {
@@ -502,7 +513,7 @@ $('bars').addEventListener('change', () => {
 	snapshot();
 	song.bars = Number($('bars').value);
 	const total = E.totalSteps(song);
-	for (const tr of song.tracks) {
+	for (const tr of song.parts) {
 		tr.notes = tr.notes.filter((n) => n.s < total);
 		for (const n of tr.notes) n.l = Math.min(n.l, total - n.s);
 	}
@@ -529,11 +540,11 @@ $('fileInput').addEventListener('change', () => {
 	const reader = new FileReader();
 	reader.onload = () => {
 		try {
-			const s = JSON.parse(reader.result);
-			if (!s.tracks || !s.bpm || !s.bars) throw new Error('曲データではありません');
-			for (const kind of E.KINDS) if (!s.tracks.find((t) => t.kind === kind)) throw new Error(kind + ' のパートがありません');
+			const raw = JSON.parse(reader.result);
+			const errs = E.validateSong(raw);  // version 1 は「古い形式なので読み込めません」
+			if (errs.length) throw new Error(errs.join('\n'));
 			if (song) snapshot();
-			song = s;
+			song = E.normalizeSong(raw);
 			refreshSong();
 			const base = f.name.replace(/\.json$/i, '');
 			if ([...$('fileName').options].some((o) => o.value === base)) $('fileName').value = base;

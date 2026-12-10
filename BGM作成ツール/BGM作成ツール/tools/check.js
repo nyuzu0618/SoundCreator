@@ -2,6 +2,7 @@
  * 確認用スクリプト（開発用。配布には入れない）  spec_detail §16
  *   node tools/check.js song <曲データ.json> [--out 出力.wav]     … 曲データを書き出して調べる
  *   node tools/check.js style <スタイルID> <シード> [--out 出力.wav] … スタイル＋シードで作って調べる
+ *   node tools/check.js mood <雰囲気> <シード> [--out 出力.wav]       … 今の雰囲気（calm / bright / intense）で作って調べる
  *   node tools/check.js wav <ファイル.wav> [--kind loop|jingle]   … WAV を直接調べる（既定は loop）
  *   node tools/check.js levels <a.wav> <b.wav> ...               … 強さレベル別：合計の最大音量
  *   node tools/check.js all                                      … 下の TARGETS をまとめて調べる
@@ -27,10 +28,16 @@ const TARGETS = [
 	{ type: 'style', id: 'title2', seed: 101 },
 	{ type: 'style', id: 'game_normal', seed: 101 },
 	{ type: 'style', id: 'game_hard', seed: 101 },
-	{ type: 'same', id: 'title', seed: 101, wav: BASE_WAV },  // 02_01 のファイル分割で音が変わっていないか
+	{ type: 'same', id: 'title', seed: 101, wav: BASE_WAV },  // 02_01 のファイル分割・02_02 の v2 化で音が変わっていないか
+	// 02_02：今の3つの雰囲気 × シード 101～103（曲データ v2）
+	...['calm', 'bright', 'intense'].flatMap((mood) => [101, 102, 103].map((seed) => ({ type: 'mood', mood, seed }))),
 ];
 
 // ------------------------------------------------------------ 曲を作る
+function songFromMood(mood, seed) {
+	if (!E.MOODS[mood]) throw new Error('雰囲気が違います: ' + mood + '（' + Object.keys(E.MOODS).join(', ') + '）');
+	return E.generate({ mood, bpm: 120, key: 0, bars: 16, seed: Number(seed) });
+}
 function songFromStyle(id, seed) {
 	if (typeof E.generateStyle === 'function') return E.generateStyle(id, Number(seed));  // 新しいスタイル（02_ 以降）
 	const p = E.PRESETS.find((x) => x.id === id);
@@ -125,6 +132,8 @@ function print(name, a, res, ms) {
 }
 
 function checkSong(name, song, out) {
+	const errs = E.validateSong(song);
+	if (errs.length) { console.log(`NG ${name}: 曲データのまちがい：${errs.join(' / ')}`); return false; }
 	const { audio, ms } = renderSong(song);
 	audio.sampleRate = E.SR;
 	if (out) writeWav(out, audio);
@@ -178,12 +187,14 @@ function main(argv) {
 		return checkSong(path.basename(args[0]), song, out);
 	}
 	if (cmd === 'style') return checkSong(`${args[0]} シード${args[1]}`, songFromStyle(args[0], args[1]), out);
+	if (cmd === 'mood') return checkSong(`${args[0]} シード${args[1]}`, songFromMood(args[0], args[1]), out);
 	if (cmd === 'wav') return checkWav(args[0], kind);
 	if (cmd === 'levels') return checkLevels(args);
 	if (cmd === 'all') {
 		let ok = true;
 		for (const t of TARGETS) {
 			if (t.type === 'style') ok = checkSong(`${t.id} シード${t.seed}`, songFromStyle(t.id, t.seed)) && ok;
+			else if (t.type === 'mood') ok = checkSong(`${t.mood} シード${t.seed}`, songFromMood(t.mood, t.seed)) && ok;
 			else if (t.type === 'song') ok = checkSong(path.basename(t.file), JSON.parse(fs.readFileSync(t.file, 'utf8'))) && ok;
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
 			else if (t.type === 'same') ok = checkSame(t.id, t.seed, t.wav) && ok;
