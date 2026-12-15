@@ -1,0 +1,2 @@
+{ "version": 1, "name": "se_imp_small", "seed": 201, "importance": "small",
+  "layers": [ { "type": "tone", "wave": "triangle", "sustain": 5, "decay": 45, "freq": 1200 } ] }

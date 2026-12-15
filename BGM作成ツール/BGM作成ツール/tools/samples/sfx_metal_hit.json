@@ -1,0 +1,5 @@
+{ "version": 1, "name": "se_test_metal", "seed": 104, "importance": "large", "preGap": 40, "peak": 0.75,
+  "layers": [
+    { "type": "tone", "wave": "metal", "sustain": 20, "punch": 0.6, "decay": 500, "freq": 300, "hpf": 1500, "hpfSweep": 0.5, "lpf": 9000, "lpfReso": 0.6 },
+    { "type": "tone", "wave": "square", "duty": 0.3, "sustain": 30, "decay": 150, "freq": 1600, "slide": -3, "phaserOffset": 2, "phaserSweep": 8, "bits": 6, "volume": 0.6 },
+    { "type": "tone", "wave": "noise", "sustain": 10, "decay": 60, "freq": 3000, "hpf": 3000, "volume": 0.5, "delay": 5 } ] }

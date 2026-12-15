@@ -1,0 +1,4 @@
+{ "version": 1, "name": "se_imp_medium", "seed": 202, "importance": "medium",
+  "layers": [
+    { "type": "tone", "wave": "square", "duty": 0.4, "sustain": 60, "punch": 0.3, "decay": 140, "freq": 440, "slide": -2 },
+    { "type": "tone", "wave": "noise", "sustain": 10, "decay": 60, "freq": 2500, "hpf": 2000, "volume": 0.4 } ] }

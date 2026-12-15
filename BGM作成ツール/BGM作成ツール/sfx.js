@@ -1,6 +1,6 @@
 /*
- * BGM作成ツール 効果音
- * BgmEngine.Sfx にぶら下がる。Instruments（波形・乱数）を使う。
+ * BGM作成ツール 効果音（sfxr 型のエンジン）  spec_detail §13 ／ データの形は docs/効果音データ形式.md
+ * BgmEngine.Sfx にぶら下がる。Instruments（波形・乱数・フィルター・金属音）を使う。
  */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) module.exports = factory(require('./instruments.js'));
@@ -8,11 +8,468 @@
 })(typeof self !== 'undefined' ? self : this, function (Instruments) {
 	'use strict';
 
-	const { SR, makeRng, oscPulse, oscSaw } = Instruments;
+	const { SR, makeRng, hash, oscPulse, oscSaw, makeSvf, makeMetal, METAL_FREQS } = Instruments;
 
-	// ------------------------------------------------------------ 効果音
-	const SE_WAVES = { sine2: '倍音つきサイン波（ゲームの仮の音と同じ）', sine: 'サイン波', square: '矩形波', triangle: '三角波', saw: 'のこぎり波' };
-	const SE_PRESETS = [
+	// ------------------------------------------------------------ 決まり
+	const SOURCES = { square: '矩形波', saw: 'のこぎり波', triangle: '三角波', sine: 'サイン波', noise: 'ノイズ', metal: '金属音' };
+	const LAYER_TYPES = { tone: 'ふつうの層', seq: '音の並び（高さ:長さ）' };
+	const IMPORTANCES = ['small', 'medium', 'large', 'huge'];
+	const MAX_LAYERS = 3;
+	const MAX_PRE_GAP = 120;   // 直前の間の上限（ms）
+	const MAX_LAYER_SEC = 5;   // 1つの層の長さの上限（余韻を除く）
+	const MAX_NOTES = 64;      // 音の並びの音の数の上限
+	const MIN_ATTACK_MS = 1;   // 立ち上がりの最小（プチノイズ防止）
+	const MIN_DECAY_MS = 5;    // 消える長さの最小（最後を無音へ向かわせる）
+	const NOTE_ATTACK_MS = 3;  // 音の並び：1音の立ち上がりの最小
+	const END_FADE_MS = 5;     // 全体の最後を無音へ
+	const FILTER_TAIL_MS = 30; // フィルターの共鳴の余韻ぶん
+	const PEAK = { min: 0.05, max: 0.9, def: 0.55 };
+	const SOURCE_GAIN = { square: 0.5, saw: 0.5, triangle: 1, sine: 1, noise: 0.6, metal: 1 };
+
+	// 層のパラメータ（数値）：[項目, まとまり, 名前, 最小, 最大, 既定, 単位]
+	const PARAMS = [
+		['duty', '音のもと', '矩形波の太さ', 0.05, 0.95, 0.5, ''],
+		['dutySweep', '音のもと', '太さの変化', -2, 2, 0, '/秒'],
+		['attack', '音量の変化', '立ち上がり', 0, 2000, 0, 'ms'],
+		['sustain', '音量の変化', '伸ばす長さ', 0, 3000, 80, 'ms'],
+		['punch', '音量の変化', '頭の強調', 0, 1, 0, ''],
+		['decay', '音量の変化', '消える長さ', 0, 3000, 120, 'ms'],
+		['freq', '音の高さ', '開始の周波数', 20, 12000, 440, 'Hz'],
+		['slide', '音の高さ', '滑り', -8, 8, 0, 'オクターブ/秒'],
+		['deltaSlide', '音の高さ', '滑りの加速', -32, 32, 0, 'オクターブ/秒²'],
+		['jumpAmount', '音の高さ', '跳ぶ量', 0.25, 4, 1, '倍'],
+		['jumpTime', '音の高さ', '跳ぶ時刻', 0, 3000, 0, 'ms（0＝跳ばない）'],
+		['vibDepth', '音の高さ', 'ビブラートの深さ', 0, 12, 0, '半音'],
+		['vibSpeed', '音の高さ', 'ビブラートの速さ', 0, 40, 0, 'Hz'],
+		['lpf', '音色', '高い音を削る（周波数）', 0, 22000, 0, 'Hz（0＝なし）'],
+		['lpfSweep', '音色', '高い音を削る（動き）', -8, 8, 0, 'オクターブ/秒'],
+		['lpfReso', '音色', '高い音を削る（共鳴）', 0, 1, 0, ''],
+		['hpf', '音色', '低い音を削る（周波数）', 0, 20000, 0, 'Hz（0＝なし）'],
+		['hpfSweep', '音色', '低い音を削る（動き）', -8, 8, 0, 'オクターブ/秒'],
+		['phaserOffset', '音色', 'フェイザー（ずれ）', 0, 20, 0, 'ms（0＝なし）'],
+		['phaserSweep', '音色', 'フェイザー（動き）', -20, 20, 0, 'ms/秒'],
+		['bits', '音色', 'ビットの細かさ', 1, 16, 16, 'bit（16＝そのまま）'],
+		['repeat', '時間', 'くり返しの間隔', 0, 2000, 0, 'ms（0＝なし）'],
+		['echoDelay', '時間', 'やまびこの遅れ', 0, 500, 0, 'ms'],
+		['echoAmount', '時間', 'やまびこの量', 0, 0.9, 0, ''],
+		['delay', '時間', '層の開始の遅れ', 0, 2000, 0, 'ms'],
+		['volume', '時間', '層の音量', 0, 1, 1, ''],
+	];
+	const DEFAULT_LAYER = { type: 'tone', wave: 'square', notes: [] };
+	for (const [key, , , , , def] of PARAMS) DEFAULT_LAYER[key] = def;
+	const DEFAULT_SFX = { version: 1, name: 'se_new', seed: 1, importance: 'medium', preGap: 0, peak: PEAK.def, layers: [] };
+
+	// ------------------------------------------------------------ 重要度（メリハリ）spec_detail §13。値は仮説（研究の観察チェック表の結果で直す）
+	// 鳴る回数が多い出来事ほど小さく短く、まれな出来事ほど大きく長く厚く。
+	//   length：長さの範囲 ms（直前の間を除く）  layers：層の数の範囲  bass：低音の強さ 0〜1（0＝なし）
+	//   tail：余韻（消える長さ・やまびこ）の範囲 ms  preGap：直前の間の範囲 ms と既定値  peak：最大音量（この値にそろえる）  slow：スロー版も書き出す
+	const IMPORTANCE = {
+		small: { label: '小', examples: 'カーソル・文字送り・足音・階段', length: [20, 80], layers: [1, 1], bass: 0, bassLabel: 'なし', tail: [0, 0], tailLabel: 'なし', preGap: [0, 0], preGapDef: 0, peak: 0.35, slow: false },
+		medium: { label: '中', examples: '決定・通常攻撃・被ダメージ・呪文の詠唱・ミス', length: [80, 300], layers: [1, 2], bass: 0.25, bassLabel: '少し', tail: [0, 100], tailLabel: '短い', preGap: [0, 0], preGapDef: 0, peak: 0.55, slow: false },
+		large: { label: '大', examples: '会心・痛恨・強い呪文の効果・アイテム入手', length: [300, 1000], layers: [2, 3], bass: 0.6, bassLabel: 'あり', tail: [100, 400], tailLabel: 'あり', preGap: [30, 80], preGapDef: 50, peak: 0.75, slow: false },
+		huge: { label: '特大', examples: 'ボス撃破・全滅', length: [1000, 3000], layers: [3, 3], bass: 1, bassLabel: '強い', tail: [400, 1500], tailLabel: '長い＋スロー版', preGap: [60, 120], preGapDef: 90, peak: 0.9, slow: true },
+	};
+
+	// ------------------------------------------------------------ 道具
+	function num(v, def) { const n = Number(v); return Number.isFinite(n) ? n : def; }
+	function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+	function ms2s(ms) { return Math.round(SR * ms / 1000); }
+
+	// 「880:60, 1320:110」または [[880, 60], [1320, 110]] → [[高さ Hz, 長さ ms], ...]
+	function parseNotes(v) {
+		let list = v;
+		if (typeof v === 'string') {
+			list = v.split(/[,、\s]+/).filter(Boolean).map((s) => {
+				const m = s.match(/^([0-9.]+)[:：]([0-9.]+)$/);
+				if (!m) throw new Error('音の並びの書き方がちがいます：' + s + '（例 880:60, 1320:110）');
+				return [Number(m[1]), Number(m[2])];
+			});
+		}
+		if (!Array.isArray(list)) return [];
+		return list.filter((x) => Array.isArray(x) && x.length >= 2)
+			.slice(0, MAX_NOTES)
+			.map(([f, ms]) => [clamp(num(f, 440), 20, 12000), clamp(num(ms, 60), 5, 2000)]);
+	}
+
+	// ------------------------------------------------------------ 読み込み・まちがいの確認
+	function normalizeLayer(l) {
+		l = l || {};
+		const o = { type: LAYER_TYPES[l.type] ? l.type : 'tone', wave: SOURCES[l.wave] ? l.wave : 'square' };
+		for (const [key, , , min, max, def] of PARAMS) o[key] = clamp(num(l[key], def), min, max);
+		o.bits = Math.round(o.bits);
+		o.notes = o.type === 'seq' ? parseNotes(l.notes) : [];
+		return o;
+	}
+
+	// 足りない項目に既定値を入れ、範囲外を丸めた新しいデータを返す（古い形はここで新しい形に変える）
+	function normalize(data) {
+		if (isLegacy(data)) data = fromLegacy(data);
+		data = data || {};
+		const layers = (Array.isArray(data.layers) ? data.layers : []).slice(0, MAX_LAYERS).map(normalizeLayer);
+		if (!layers.length) layers.push(normalizeLayer({}));
+		const importance = IMPORTANCES.includes(data.importance) ? data.importance : DEFAULT_SFX.importance;
+		const imp = IMPORTANCE[importance];
+		return {
+			version: 1,
+			name: typeof data.name === 'string' && data.name ? data.name : DEFAULT_SFX.name,
+			seed: Math.floor(num(data.seed, DEFAULT_SFX.seed)) >>> 0,
+			importance,
+			// 直前の間・最大音量は、書いていなければ重要度の既定値（最大音量は効果音ごとに正規化せず重要度の目安にそろえる）
+			preGap: clamp(num(data.preGap, imp.preGapDef), 0, MAX_PRE_GAP),
+			peak: clamp(num(data.peak, imp.peak), PEAK.min, PEAK.max),
+			layers,
+		};
+	}
+
+	// まちがいの一覧（空なら OK）
+	function validate(data) {
+		const e = [];
+		if (!data || typeof data !== 'object') return ['効果音データがありません'];
+		if (isLegacy(data)) return [];
+		if (!Array.isArray(data.layers) || !data.layers.length) e.push('層（layers）が1つもありません');
+		else {
+			if (data.layers.length > MAX_LAYERS) e.push(`層は ${MAX_LAYERS} つまでです（${data.layers.length} つ）`);
+			data.layers.forEach((l, i) => {
+				const n = `層${i + 1}`;
+				if (!l || typeof l !== 'object') { e.push(n + 'がありません'); return; }
+				if (l.type !== undefined && !LAYER_TYPES[l.type]) e.push(`${n}：種類 ${l.type} はありません`);
+				if (l.wave !== undefined && !SOURCES[l.wave]) e.push(`${n}：音のもと ${l.wave} はありません`);
+				if (l.type === 'seq') {
+					try { if (!parseNotes(l.notes).length) e.push(n + '：音の並びが空です'); }
+					catch (err) { e.push(`${n}：${err.message}`); }
+				}
+				for (const [key, , label] of PARAMS) {
+					if (l[key] !== undefined && !Number.isFinite(Number(l[key]))) e.push(`${n}：${label}（${key}）が数値ではありません`);
+				}
+			});
+		}
+		if (data.importance !== undefined && !IMPORTANCES.includes(data.importance)) e.push('重要度 ' + data.importance + ' はありません（' + IMPORTANCES.join(' / ') + '）');
+		for (const key of ['seed', 'preGap', 'peak']) {
+			if (data[key] !== undefined && !Number.isFinite(Number(data[key]))) e.push(key + ' が数値ではありません');
+		}
+		return e;
+	}
+
+	// ------------------------------------------------------------ 古い形（音の並び）  { file, wave, notes, volume, slide, noise }
+	function isLegacy(d) { return !!d && typeof d === 'object' && !Array.isArray(d.layers) && d.notes !== undefined; }
+
+	function fromLegacy(se) {
+		const notes = parseNotes(se.notes);
+		if (!notes.length) notes.push([440, 60]);
+		const noise = clamp(num(se.noise, 0), 0, 1);
+		const avgMs = notes.reduce((s, n) => s + n[1], 0) / notes.length;
+		const ratio = num(se.slide, 1);
+		const slide = ratio > 0 && ratio !== 1 ? clamp(Math.log2(ratio) / (avgMs / 1000), -8, 8) : 0;
+		const base = { type: 'seq', slide, attack: NOTE_ATTACK_MS };
+		const wave = se.wave === 'sine2' || !SOURCES[se.wave] ? 'sine' : se.wave;
+		const layers = [Object.assign({}, base, { wave, notes, volume: 1 - noise })];
+		if (se.wave === 'sine2' || !SOURCES[se.wave]) layers.push(Object.assign({}, base, { wave: 'sine', notes: notes.map(([f, ms]) => [f * 2, ms]), volume: 0.3 * (1 - noise) }));
+		if (noise > 0) layers.push(Object.assign({}, base, { wave: 'noise', notes, volume: noise }));
+		return { version: 1, name: se.file || 'se_new', seed: 777, importance: 'medium', preGap: 0, peak: clamp(num(se.volume, 0.5), PEAK.min, PEAK.max), layers };
+	}
+
+	// ------------------------------------------------------------ 書き出し
+	// 層を1つ描く（モノラル）。乱数（ノイズ）はシードと層の番号で決まる
+	// 層の時間の割り付け（サンプル数）。total がその層の長さ（開始の遅れ・やまびこ・フィルターの余韻を含む）
+	function layerPlan(l) {
+		const atkS = Math.max(ms2s(MIN_ATTACK_MS), ms2s(l.attack));
+		const susS = ms2s(l.sustain);
+		const decS = Math.max(ms2s(MIN_DECAY_MS), ms2s(l.decay));
+		const maxS = SR * MAX_LAYER_SEC;
+		let segs = l.type === 'seq' ? l.notes.map(([f, ms]) => ({ f, len: ms2s(ms) })) : [{ f: l.freq, len: atkS + susS + decS }];
+		let body = 0;
+		segs = segs.filter((s) => { if (body >= maxS) return false; s.len = Math.min(s.len, maxS - body); body += s.len; return s.len > 0; });
+		const echoD = ms2s(l.echoDelay);
+		const echoOn = echoD > 0 && l.echoAmount > 0;
+		const echoN = echoOn ? Math.min(12, Math.ceil(Math.log(0.001) / Math.log(l.echoAmount))) : 0;
+		const filters = l.lpf > 0 || l.hpf > 0 || l.phaserOffset > 0 || l.phaserSweep !== 0;
+		const start = ms2s(l.delay);
+		const tail = filters ? ms2s(FILTER_TAIL_MS) : 0;
+		return { atkS, susS, decS, segs, body, echoD, echoOn, echoN, filters, start, total: start + body + echoN * echoD + tail };
+	}
+
+	// 効果音の音の部分の長さ（ms。直前の間を除く）。render と同じ数え方
+	function soundMs(data) {
+		const d = normalize(data);
+		return Math.max(1, ...d.layers.map((l) => layerPlan(l).total)) / SR * 1000;
+	}
+
+	function renderLayer(l, seed, index) {
+		const rng = makeRng(hash(seed, 'sfx-layer', index));
+		const seq = l.type === 'seq';
+		const { atkS, susS, decS, segs, body, echoD, echoOn, filters, start, total } = layerPlan(l);
+		const out = new Float32Array(total);
+
+		const lpf = makeSvf(), hpf = makeSvf(), metal = l.wave === 'metal' ? makeMetal(METAL_FREQS) : null;
+		const phBuf = new Float32Array(1024);
+		const noteAtk = Math.max(ms2s(NOTE_ATTACK_MS), ms2s(l.attack));
+		const repS = l.repeat / 1000, jumpS = l.jumpTime / 1000;
+		const vibK = l.vibDepth / 12;
+		const gain = SOURCE_GAIN[l.wave] * l.volume;
+		let ph = 0, noiseIdx = -1, noiseVal = 0, pos = start, n = 0;
+
+		const sample = (v, tg) => {
+			if (l.lpf > 0) v = lpf.step(v, l.lpf * Math.pow(2, l.lpfSweep * tg), l.lpfReso).lp;
+			if (l.hpf > 0) v = hpf.step(v, l.hpf * Math.pow(2, l.hpfSweep * tg), 0.3).hp;
+			if (l.phaserOffset > 0 || l.phaserSweep !== 0) {
+				const off = clamp(Math.round((l.phaserOffset + l.phaserSweep * tg) * SR / 1000), 1, 1023);
+				phBuf[n & 1023] = v;
+				v -= phBuf[(n - off + 1024) & 1023];
+			}
+			if (l.bits < 16) { const q = Math.pow(2, l.bits - 1); v = Math.round(v * q) / q; }
+			n++;
+			return v;
+		};
+
+		for (const s of segs) {
+			for (let i = 0; i < s.len; i++, pos++) {
+				const tg = (pos - start) / SR;
+				// 音量の変化
+				let e;
+				if (seq) e = (1 - i / s.len) * Math.min(1, (i + 1) / noteAtk);
+				else if (i < atkS) e = (i + 1) / atkS;
+				else if (i < atkS + susS) e = 1 + l.punch * 2 * (1 - (i - atkS) / susS);
+				else e = 1 - (i - atkS - susS) / decS;
+				// 音の高さ（くり返しのたびに最初から）
+				const tp = seq ? i / SR : (repS > 0 ? tg % repS : tg);
+				let f = s.f * Math.pow(2, l.slide * tp + 0.5 * l.deltaSlide * tp * tp);
+				if (jumpS > 0 && tp >= jumpS) f *= l.jumpAmount;
+				if (vibK > 0 && l.vibSpeed > 0) f *= Math.pow(2, vibK * Math.sin(2 * Math.PI * l.vibSpeed * tg));
+				f = clamp(f, 20, SR * 0.45);
+				const dt = f / SR;
+				// 音のもと
+				let v;
+				switch (l.wave) {
+					case 'square': v = oscPulse(ph, dt, clamp(l.duty + l.dutySweep * tg, 0.05, 0.95)); break;
+					case 'saw': v = oscSaw(ph, dt); break;
+					case 'triangle': v = 4 * Math.abs(ph - 0.5) - 1; break;
+					case 'sine': v = Math.sin(2 * Math.PI * ph); break;
+					case 'noise': {
+						const k = Math.floor(ph * 32);
+						if (k !== noiseIdx) { noiseIdx = k; noiseVal = rng() * 2 - 1; }
+						v = noiseVal; break;
+					}
+					case 'metal': v = metal(f / METAL_FREQS[0]); break;
+					default: v = 0;
+				}
+				ph += dt; if (ph >= 1) ph -= 1;
+				out[pos] = sample(v * e * gain, tg);
+			}
+		}
+		// フィルターの余韻（入力は無音）
+		for (; pos < start + body + (filters ? ms2s(FILTER_TAIL_MS) : 0) && pos < out.length; pos++) out[pos] = sample(0, (pos - start) / SR);
+		// やまびこ（くり返し小さくなる）
+		if (echoOn) for (let i = start + echoD; i < out.length; i++) out[i] += l.echoAmount * out[i - echoD];
+		return out;
+	}
+
+	// 効果音データ → { left, right, sampleRate }。頭に直前の間（preGap）の無音を入れ、最大音量を data.peak にそろえる
+	function render(data) {
+		const d = normalize(data);
+		const bufs = d.layers.map((l, i) => renderLayer(l, d.seed, i));
+		const N = Math.max(1, ...bufs.map((b) => b.length));
+		const mix = new Float32Array(N);
+		for (const b of bufs) for (let i = 0; i < b.length; i++) mix[i] += b[i];
+		const fade = Math.min(N, ms2s(END_FADE_MS));
+		for (let i = 0; i < fade; i++) mix[N - fade + i] *= 1 - (i + 1) / fade;
+		let mx = 0;
+		for (let i = 0; i < N; i++) mx = Math.max(mx, Math.abs(mix[i]));
+		const g = mx > 0 ? d.peak / mx : 0;
+		const pre = ms2s(d.preGap);
+		const out = new Float32Array(pre + N);
+		for (let i = 0; i < N; i++) out[pre + i] = mix[i] * g;
+		return { left: out, right: out, sampleRate: SR };
+	}
+
+	// ------------------------------------------------------------ おまかせ生成  spec_detail §13
+	// 種類ごとに、シードからその種類らしい層を作る。考え方は sfxr を参考にした（コードは別に書いた）。
+	// 作り方：① 重要度の範囲から長さ T・層の数・直前の間・余韻を決める → ② 種類の作り方（build）で中心の層を T に合わせて作る
+	//        → ③ 層が足りなければ低音・重ねの層・頭のノイズを足す → ④ 余韻を足す → ⑤ 長さが T になるよう時間を伸び縮みさせる
+	function makeR(seed) {
+		const rng = makeRng(seed);
+		return {
+			f: (a, b) => a + (b - a) * rng(),
+			i: (a, b) => a + Math.floor(rng() * (b - a + 1)) % (b - a + 1),
+			pick: (arr) => arr[Math.floor(rng() * arr.length) % arr.length],
+			chance: (p) => rng() < p,
+		};
+	}
+	// T ms の間に o オクターブ動く → 1秒あたりのオクターブ
+	function oct(o, ms) { return o / Math.max(0.001, ms / 1000); }
+
+	// build(r, T) は層の配列を返す。bass: 真なら低音の層を足さない（すでに低い）
+	const KINDS = {
+		jump: { label: 'ジャンプ', importance: 'medium', build: (r, T) => [
+			{ wave: 'square', duty: r.f(0.25, 0.5), dutySweep: oct(r.f(-0.2, 0.2), T), freq: r.f(250, 400), slide: oct(r.f(0.7, 1.2), T), sustain: 0.3 * T, decay: 0.7 * T }] },
+		coin: { label: 'コイン・取得', importance: 'medium', build: (r, T) => [
+			{ wave: 'square', duty: r.pick([0.25, 0.5]), freq: r.f(800, 1300), jumpAmount: r.pick([1.25, 1.335, 1.5]), jumpTime: r.f(0.25, 0.4) * T, sustain: 0.35 * T, punch: r.f(0.3, 0.6), decay: 0.65 * T }] },
+		shot: { label: 'ショット', importance: 'medium', build: (r, T) => [
+			{ wave: r.pick(['square', 'saw']), duty: r.f(0.2, 0.5), dutySweep: oct(r.f(0.1, 0.3), T), freq: r.f(900, 2000), slide: oct(-r.f(1.5, 3), T), sustain: 0.15 * T, punch: r.f(0, 0.4), decay: 0.85 * T, hpf: r.chance(0.5) ? r.f(100, 400) : 0 }] },
+		explosion: { label: '爆発', importance: 'large', bass: true, build: (r, T) => [
+			{ wave: 'noise', freq: r.f(300, 900), slide: oct(-r.f(0.8, 1.6), T), punch: r.f(0.5, 0.8), sustain: 0.15 * T, decay: 0.85 * T, lpf: r.f(2500, 6000), lpfSweep: oct(-r.f(0.5, 1.5), T) },
+			{ wave: 'sine', freq: r.f(45, 80), slide: oct(-r.f(0.3, 0.8), T), sustain: 0.2 * T, decay: 0.8 * T, volume: r.f(0.6, 0.9) }] },
+		powerup: { label: 'パワーアップ', importance: 'large', build: (r, T) => {
+			const k = r.i(3, 6);
+			return [{ wave: r.pick(['square', 'triangle']), duty: r.f(0.3, 0.5), freq: r.f(300, 600), slide: oct(r.f(1, 2), T / k), repeat: T / k, sustain: 0.6 * T, decay: 0.4 * T, vibDepth: r.chance(0.5) ? r.f(0.1, 0.4) : 0, vibSpeed: r.f(6, 12) }];
+		} },
+		hurt: { label: 'ダメージ', importance: 'medium', build: (r, T) => [
+			{ wave: r.pick(['square', 'saw']), duty: r.f(0.3, 0.5), freq: r.f(200, 450), slide: oct(-r.f(0.8, 1.5), T), punch: r.f(0.3, 0.6), sustain: 0.15 * T, decay: 0.85 * T, lpf: r.f(2000, 5000) },
+			{ wave: 'noise', freq: r.f(800, 2000), sustain: 0.05 * T, decay: 0.4 * T, volume: r.f(0.3, 0.6) }] },
+		select: { label: '選択', importance: 'small', build: (r, T) => [
+			{ wave: r.pick(['square', 'triangle']), duty: r.f(0.25, 0.5), freq: r.f(600, 1500), sustain: 0.3 * T, decay: 0.7 * T }] },
+		decide: { label: '決定', importance: 'medium', build: (r, T) => {
+			const f0 = r.f(600, 1000);
+			return [{ type: 'seq', wave: 'square', duty: r.pick([0.25, 0.5]), notes: [[f0, 0.4 * T], [f0 * r.pick([1.335, 1.5, 2]), 0.6 * T]] }];
+		} },
+		cancel: { label: 'キャンセル', importance: 'small', build: (r, T) => {
+			const f0 = r.f(500, 900);
+			return [{ type: 'seq', wave: r.pick(['square', 'triangle']), duty: 0.5, notes: [[f0, 0.45 * T], [f0 / r.pick([1.335, 1.5]), 0.55 * T]] }];
+		} },
+		error: { label: 'エラー', importance: 'medium', build: (r, T) => {
+			const f0 = r.f(140, 240);
+			return [{ type: 'seq', wave: 'square', duty: r.f(0.3, 0.5), notes: [[f0, 0.45 * T], [f0, 0.55 * T]], lpf: r.f(1500, 3000) }];
+		} },
+		slash: { label: '斬撃', importance: 'medium', build: (r, T) => [
+			{ wave: 'noise', freq: r.f(2000, 5000), punch: r.f(0.3, 0.7), sustain: 0.1 * T, decay: 0.9 * T, hpf: r.f(600, 1500), hpfSweep: oct(r.f(1, 2), T), lpf: r.f(6000, 10000) },
+			{ wave: 'square', duty: 0.5, freq: r.f(1500, 2500), slide: oct(-r.f(1, 2), T), sustain: 0.05 * T, decay: 0.4 * T, volume: r.f(0.2, 0.4) }] },
+		heartbeat: { label: '心拍', importance: 'medium', bass: true, build: (r, T) => {
+			const f0 = r.f(45, 70);
+			return [{ type: 'seq', wave: 'sine', notes: [[f0, 0.35 * T], [f0 * 0.95, 0.65 * T]], lpf: r.f(200, 400) }];
+		} },
+		footstep: { label: '足音', importance: 'small', build: (r, T) => [
+			{ wave: 'noise', freq: r.f(300, 900), punch: r.f(0.4, 0.8), sustain: 0.05 * T, decay: 0.95 * T, lpf: r.f(700, 2000) }] },
+		creak: { label: 'きしみ', importance: 'large', build: (r, T) => [
+			{ wave: 'saw', freq: r.f(80, 160), slide: oct(r.f(-0.3, 0.3), T), vibDepth: r.f(1, 3), vibSpeed: r.f(5, 12), attack: 0.2 * T, sustain: 0.5 * T, decay: 0.3 * T, lpf: r.f(600, 1200), lpfReso: r.f(0.7, 0.9) }] },
+		wind: { label: '風', importance: 'large', build: (r, T) => [
+			{ wave: 'noise', freq: r.f(1000, 3000), vibDepth: r.f(2, 6), vibSpeed: r.f(0.5, 2), attack: 0.4 * T, sustain: 0.2 * T, decay: 0.4 * T, lpf: r.f(400, 1500), lpfReso: r.f(0.5, 0.8), lpfSweep: oct(r.f(-1, 1), T) }] },
+		chain: { label: '連鎖', importance: 'medium', build: (r, T) => [
+			{ wave: r.pick(['sine', 'triangle']), freq: r.f(500, 900), jumpAmount: r.pick([1.25, 1.335, 1.5]), jumpTime: 0.25 * T, punch: 0.5, sustain: 0.3 * T, decay: 0.7 * T }] },
+	};
+
+	// 時間を k 倍にする（高さ・フィルターなどの動きの合計は変えない）
+	const TIME_KEYS = ['attack', 'sustain', 'decay', 'delay', 'echoDelay', 'repeat', 'jumpTime'];
+	const RATE_KEYS = ['slide', 'lpfSweep', 'hpfSweep', 'dutySweep', 'phaserSweep'];
+	function scaleTime(layers, k) {
+		for (const l of layers) {
+			for (const key of TIME_KEYS) if (l[key]) l[key] *= k;
+			for (const key of RATE_KEYS) if (l[key]) l[key] /= k;
+			if (l.deltaSlide) l.deltaSlide /= k * k;
+			if (l.notes) l.notes = l.notes.map(([f, ms]) => [f, ms * k]);
+		}
+	}
+
+	// 長さ（直前の間を除く）が targetMs に近くなるよう時間を伸び縮みさせる。層は normalize 済みのものに置き換わる
+	function fitLength(data, targetMs) {
+		for (let n = 0; n < 8; n++) {
+			data.layers = normalize(data).layers;
+			const cur = soundMs(data);
+			if (Math.abs(cur - targetMs) <= targetMs * 0.02) break;
+			scaleTime(data.layers, targetMs / cur);
+		}
+		data.layers = normalize(data).layers;
+		return data;
+	}
+
+	function round3(v) { return Math.round(v * 1000) / 1000; }
+	function tidy(layers) {
+		return layers.map((l) => {
+			const o = { type: l.type, wave: l.wave };
+			for (const [key, , , , , def] of PARAMS) if (l[key] !== def) o[key] = round3(l[key]);
+			if (l.type === 'seq') o.notes = l.notes.map(([f, ms]) => [round3(f), round3(ms)]);
+			return o;
+		});
+	}
+
+	// kind：KINDS の種類。importance を省くと種類ごとの既定。同じ種類・シード・重要度なら同じデータ
+	function generate(kind, seed, importance) {
+		const K = KINDS[kind];
+		if (!K) throw new Error('効果音の種類がちがいます：' + kind + '（' + Object.keys(KINDS).join(', ') + '）');
+		const imp = IMPORTANCES.includes(importance) ? importance : K.importance;
+		const I = IMPORTANCE[imp];
+		seed = Math.floor(num(seed, 1)) >>> 0;
+		const r = makeR(hash(seed, 'sfx-gen', kind, imp));
+		const T = I.length[0] + (I.length[1] - I.length[0]) * r.f(0.15, 0.85);
+		const nLayers = r.i(I.layers[0], I.layers[1]);
+		const layers = K.build(r, T).slice(0, nLayers);
+		const main = layers[0];
+		// 足りない層：低音（重要度に低音があり、種類がまだ低くないとき）→ 1オクターブ上の重ね → 頭のノイズ
+		const fillers = [];
+		if (!K.bass && I.bass > 0) fillers.push({ wave: 'sine', freq: r.f(45, 90), slide: oct(-r.f(0.2, 0.6), T), punch: 0.3, sustain: 0.25 * T, decay: 0.75 * T, volume: I.bass * r.f(0.6, 0.9) });
+		const up = Object.assign({}, main, { wave: { square: 'triangle', saw: 'square', triangle: 'square', sine: 'triangle', noise: 'noise', metal: 'metal' }[main.wave], volume: r.f(0.2, 0.35), delay: r.f(0, 0.05) * T });
+		if (up.notes) up.notes = up.notes.map(([f, ms]) => [f * 2, ms]); else up.freq = (up.freq || 440) * 2;
+		fillers.push(up, { wave: 'noise', freq: r.f(2000, 6000), sustain: 0.02 * T, decay: 0.15 * T, hpf: 1500, volume: 0.3 });
+		while (layers.length < nLayers) layers.push(fillers.shift());
+		// 余韻：消える長さを足す。大・特大はやまびこも
+		const tail = I.tail[0] + (I.tail[1] - I.tail[0]) * r.f(0, 1);
+		if (tail > 0 && main.type !== 'seq') main.decay = (main.decay || 0) + tail;
+		if (tail > 0 && (imp === 'large' || imp === 'huge')) { main.echoDelay = clamp(tail / 3, 40, 250); main.echoAmount = r.f(0.15, 0.3); }
+		const data = {
+			version: 1, name: 'se_' + kind, seed, importance: imp,
+			preGap: Math.round(I.preGap[0] + (I.preGap[1] - I.preGap[0]) * r.f(0, 1)),
+			layers,
+		};
+		fitLength(data, T);
+		data.layers = tidy(data.layers);
+		return data;
+	}
+
+	// ------------------------------------------------------------ 少し変える・変化版
+	// 層の値を少しずつずらしたデータを返す（amount 1 で ±5〜10% くらい）。もとのデータは変えない
+	function mutate(data, seed, amount) {
+		const d = normalize(data);
+		const a = num(amount, 1);
+		const r = makeR(hash(num(seed, 1), 'sfx-mutate'));
+		const jit = (v, p) => v * (1 + (r.f(-1, 1)) * p * a);
+		for (const l of d.layers) {
+			const fk = jit(1, 0.05);
+			if (l.type === 'seq') l.notes = l.notes.map(([f, ms]) => [f * fk, jit(ms, 0.05)]);
+			else l.freq *= fk;
+			for (const key of ['attack', 'sustain', 'decay', 'jumpTime', 'repeat', 'echoDelay']) l[key] = jit(l[key], 0.1);
+			for (const key of ['slide', 'deltaSlide', 'lpfSweep', 'hpfSweep', 'dutySweep', 'vibDepth', 'vibSpeed', 'punch', 'echoAmount']) l[key] = jit(l[key], 0.1);
+			if (l.lpf > 0) l.lpf = jit(l.lpf, 0.1);
+			if (l.hpf > 0) l.hpf = jit(l.hpf, 0.1);
+			l.duty = jit(l.duty, 0.08);
+			l.volume = jit(l.volume, 0.08);
+		}
+		const out = normalize(d);
+		out.layers = tidy(out.layers);
+		return Object.assign({}, data, { layers: out.layers });
+	}
+
+	// count 個（1〜8）の変化版。1個目はもとのまま。2個目以降は高さ ±3%・音量 ±10%・フィルターなどを少しずつずらす（amount で量を変える。既定 1）
+	// 名前は1個なら そのまま、複数なら <名前>_1 〜 _N
+	function variations(data, count, amount) {
+		const n = clamp(Math.round(num(count, 1)), 1, 8);
+		const a = clamp(num(amount, 1), 0, 3);
+		const base = normalize(data);
+		const list = [];
+		for (let k = 0; k < n; k++) {
+			const d = JSON.parse(JSON.stringify(base));
+			if (k > 0) {
+				const r = makeR(hash(base.seed, 'sfx-var', k));
+				const pk = 1 + r.f(-0.03, 0.03) * a;
+				d.peak = clamp(base.peak * (1 + r.f(-0.1, 0.1) * a), PEAK.min, PEAK.max);
+				d.seed = (base.seed + k) >>> 0;
+				for (const l of d.layers) {
+					if (l.type !== 'seq') l.freq *= pk;
+					else l.notes = l.notes.map(([f, ms]) => [f * pk, ms]);
+					if (l.lpf > 0) l.lpf *= 1 + r.f(-0.05, 0.05) * a;
+					if (l.hpf > 0) l.hpf *= 1 + r.f(-0.05, 0.05) * a;
+					l.duty *= 1 + r.f(-0.03, 0.03) * a;
+					l.decay *= 1 + r.f(-0.05, 0.05) * a;
+				}
+				d.layers = tidy(normalize(d).layers);
+			}
+			else d.layers = tidy(d.layers);
+			d.name = n === 1 ? base.name : `${base.name}_${k + 1}`;
+			list.push(d);
+		}
+		return list;
+	}
+
+	// ------------------------------------------------------------ 古い効果音（今の画面が使う。03_06〜03_09 で新しいプリセットと画面に置き換える）
+	const LEGACY_WAVES = { sine2: '倍音つきサイン波（ゲームの仮の音と同じ）', sine: 'サイン波', square: '矩形波', triangle: '三角波', saw: 'のこぎり波' };
+	const LEGACY_PRESETS = [
 		{ file: 'se_type', label: '正しく打った', wave: 'sine2', notes: [[1400, 35]], volume: 0.35, slide: 1, noise: 0 },
 		{ file: 'se_miss', label: 'ミス', wave: 'sine2', notes: [[160, 140]], volume: 0.6, slide: 0.8, noise: 0.15 },
 		{ file: 'se_word', label: '1単語打ち終えた', wave: 'sine2', notes: [[880, 60], [1320, 110]], volume: 0.5, slide: 1, noise: 0 },
@@ -24,35 +481,10 @@
 		{ file: 'se_combo', label: 'コンボレベルアップ', wave: 'sine2', notes: [[880, 60], [1175, 60], [1760, 140]], volume: 0.45, slide: 1, noise: 0 },
 	];
 
-	function renderSe(se) {
-		let total = 0;
-		for (const [, ms] of se.notes) total += Math.round(SR * ms / 1000);
-		const out = new Float32Array(Math.max(1, total));
-		const nrng = makeRng(777);
-		let pos = 0, ph = 0;
-		for (const [freq, ms] of se.notes) {
-			const len = Math.round(SR * ms / 1000);
-			for (let i = 0; i < len; i++) {
-				const k = i / len;
-				const f = freq * Math.pow(se.slide || 1, k);
-				const dt = f / SR;
-				let v;
-				switch (se.wave) {
-					case 'square': v = oscPulse(ph, dt, 0.5) * 0.5; break;
-					case 'triangle': v = 4 * Math.abs(ph - 0.5) - 1; break;
-					case 'saw': v = oscSaw(ph, dt) * 0.5; break;
-					case 'sine': v = Math.sin(2 * Math.PI * ph); break;
-					default: v = (Math.sin(2 * Math.PI * ph) + 0.3 * Math.sin(4 * Math.PI * ph)) / 1.3; break;
-				}
-				if (se.noise) v = v * (1 - se.noise) + (nrng() * 2 - 1) * se.noise;
-				const env = (1 - k) * Math.min(1, i / (SR * 0.003));  // だんだん小さく・プチノイズ防止
-				ph += dt; if (ph >= 1) ph -= 1;
-				out[pos + i] = v * env * (se.volume || 0.5);
-			}
-			pos += len;
-		}
-		return { left: out, right: out, sampleRate: SR };
-	}
-
-	return { WAVES: SE_WAVES, PRESETS: SE_PRESETS, render: renderSe };
+	return {
+		WAVES: LEGACY_WAVES, PRESETS: LEGACY_PRESETS,
+		SOURCES, LAYER_TYPES, IMPORTANCES, IMPORTANCE, PARAMS, DEFAULT_LAYER, DEFAULT_SFX, MAX_LAYERS, MAX_PRE_GAP, PEAK,
+		parseNotes, normalize, validate, isLegacy, fromLegacy, render, soundMs,
+		KINDS, generate, mutate, variations,
+	};
 });

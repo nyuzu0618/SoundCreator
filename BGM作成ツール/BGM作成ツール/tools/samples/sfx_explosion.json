@@ -1,0 +1,4 @@
+{ "version": 1, "name": "se_test_explosion", "seed": 103, "importance": "large", "preGap": 60, "peak": 0.75,
+  "layers": [
+    { "type": "tone", "wave": "noise", "sustain": 120, "punch": 0.5, "decay": 900, "freq": 900, "slide": -1.2, "lpf": 4000, "lpfSweep": -1.5, "lpfReso": 0.2, "echoDelay": 90, "echoAmount": 0.3 },
+    { "type": "tone", "wave": "sine", "sustain": 60, "decay": 600, "freq": 90, "slide": -0.8, "vibDepth": 0.5, "vibSpeed": 18, "volume": 0.8 } ] }

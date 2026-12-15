@@ -1,0 +1,2 @@
+{ "version": 1, "name": "se_test_coin", "seed": 102, "importance": "small", "preGap": 0, "peak": 0.35,
+  "layers": [ { "type": "tone", "wave": "square", "duty": 0.25, "sustain": 40, "punch": 0.4, "decay": 120, "freq": 988, "jumpAmount": 1.335, "jumpTime": 55 } ] }

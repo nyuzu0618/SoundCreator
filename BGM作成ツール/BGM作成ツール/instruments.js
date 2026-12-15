@@ -137,6 +137,61 @@
 		}
 	}
 
+	// ------------------------------------------------------------ フィルター（状態変数フィルター・TPT 方式。どの周波数でも安定）
+	// step(v, fc, res) のあと lp（低い音を通す）・bp（帯域）・hp（高い音を通す）を読む。res は 0～1（共鳴）
+	function makeSvf() {
+		let ic1 = 0, ic2 = 0, lastFc = -1, lastRes = -1, a1 = 0, a2 = 0, a3 = 0, k = 2;
+		const f = { lp: 0, bp: 0, hp: 0 };
+		f.step = function (v, fc, res) {
+			if (fc !== lastFc || res !== lastRes) {
+				const g = Math.tan(Math.PI * Math.min(SR * 0.49, Math.max(10, fc)) / SR);
+				k = 2 - 1.96 * Math.min(1, Math.max(0, res));
+				a1 = 1 / (1 + g * (g + k)); a2 = g * a1; a3 = g * a2;
+				lastFc = fc; lastRes = res;
+			}
+			const v3 = v - ic2, v1 = a1 * ic1 + a2 * v3, v2 = ic2 + a2 * ic1 + a3 * v3;
+			ic1 = 2 * v1 - ic1; ic2 = 2 * v2 - ic2;
+			f.lp = v2; f.bp = v1; f.hp = v - k * v1 - v2;
+			return f;
+		};
+		return f;
+	}
+
+	// ------------------------------------------------------------ 金属音（spec_detail §10）
+	// 6個の矩形波を整数比にならない周波数で混ぜ、中高音を通すフィルター（帯域）をかける
+	const METAL_FREQS = [205.3, 304.4, 369.6, 522.7, 540, 800];
+	const METAL_BAND = 35;  // フィルターの中心＝いちばん低い周波数 × これ
+
+	// 1サンプルずつ鳴らす関数を返す。ratio で全体の高さを変える（1 で freqs のまま）
+	function makeMetal(freqs) {
+		freqs = freqs || METAL_FREQS;
+		const ph = new Float64Array(freqs.length);
+		const svf = makeSvf();
+		return function (ratio) {
+			let v = 0;
+			for (let k = 0; k < freqs.length; k++) {
+				const dt = Math.min(0.45, freqs[k] * ratio / SR);
+				v += oscPulse(ph[k], dt, 0.5);
+				ph[k] += dt; if (ph[k] >= 1) ph[k] -= 1;
+			}
+			const fc = Math.min(12000, Math.max(1000, freqs[0] * ratio * METAL_BAND));
+			return svf.step(v / 3, fc, 0.3).bp;
+		};
+	}
+
+	// out（モノラル）の start から dur サンプル、金属音を足す。だんだん消える（最後でほぼ無音）。vel は音量
+	function metallic(out, start, dur, freqs, vel) {
+		const osc = makeMetal(freqs);
+		const atk = Math.round(SR * 0.001);
+		for (let i = 0; i < dur; i++) {
+			const idx = start + i;
+			if (idx >= out.length) break;
+			const e = Math.exp(-6.9 * i / dur) * Math.min(1, (i + 1) / atk) * (1 - i / dur);
+			const v = osc(1) * e * vel;
+			if (idx >= 0) out[idx] += v;
+		}
+	}
+
 	// ------------------------------------------------------------ リバーブ（Freeverb 方式・パブリックドメイン）spec_detail §11
 	// 並列のローパス付きコムフィルター8つ → 直列のオールパスフィルター4つ。右は遅延を 23 サンプル（44.1kHz 換算）長くする
 	const REVERB_COMB = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
@@ -206,5 +261,6 @@
 		SR, makeRng, pick, hash,
 		WAVES, WAVE_GAIN, ENVS, DRUM_NAMES,
 		midiToFreq, oscPulse, oscSaw, renderTone, renderDrum, Reverb,
+		makeSvf, METAL_FREQS, makeMetal, metallic,
 	};
 });

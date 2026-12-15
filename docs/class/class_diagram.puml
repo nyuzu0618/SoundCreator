@@ -33,9 +33,11 @@ package "画面・コマンド" {
 
 package "エンジン（本体フォルダーの JS）" {
   class Engine <<engine.js>> {
+    + REVERB_SENDS
+    + HURRY_RATE
     + normalizeSong(song) : Song
     + validateSong(song) : Error[]
-    + render(song, opts) : Audio
+    + render(song, opts) : Audio（introLoop のときは intro / loop も持つ）
     + renderIntroLoop(song) : {intro: Audio, loop: Audio}
     + renderHurry(song, rate) : Audio
     + renderLevels(song) : Audio[]
@@ -64,6 +66,7 @@ package "エンジン（本体フォルダーの JS）" {
     + renderNote(out, start, dur, midi, vel, instId, params) : void
     + renderDrum(out, start, kitId, index, vel) : void
     + kitNames(kitId) : string[]
+    + metallic(out, start, dur, freqs, vel) : void
   }
   class Reverb <<instruments.js>> {
     + size / damp / wet
@@ -71,10 +74,13 @@ package "エンジン（本体フォルダーの JS）" {
   }
   class Sfx <<sfx.js>> {
     + PRESETS
-    + generate(kind, seed) : SfxData
+    + IMPORTANCE : 重要度ごとの既定値
+    + generate(kind, seed, importance) : SfxData
+    + generateSet(setId, seed) : SfxData[]
     + mutate(data, seed) : SfxData
     + variations(data, count) : SfxData[]
     + render(data) : Audio
+    + renderSlow(data, rate) : Audio
   }
 }
 
@@ -125,6 +131,8 @@ package "データ" {
   class SfxData {
     name
     seed
+    importance : small / medium / large / huge
+    preGap : 直前の間 ms
     layers[1..3]
   }
 }

@@ -1,0 +1,5 @@
+{ "version": 1, "name": "se_imp_large", "seed": 203, "importance": "large",
+  "layers": [
+    { "type": "tone", "wave": "square", "sustain": 250, "punch": 0.3, "decay": 400, "freq": 660, "jumpAmount": 1.5, "jumpTime": 80 },
+    { "type": "tone", "wave": "metal", "sustain": 50, "decay": 450, "freq": 410, "volume": 0.5 },
+    { "type": "tone", "wave": "sine", "sustain": 200, "decay": 300, "freq": 70, "slide": -0.5, "volume": 0.8 } ] }

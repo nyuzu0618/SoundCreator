@@ -1,0 +1,5 @@
+{ "version": 1, "name": "se_test_fanfare", "seed": 105, "importance": "huge", "preGap": 120, "peak": 0.9,
+  "layers": [
+    { "type": "seq", "wave": "triangle", "notes": "523:90, 659:90, 784:90, 1046:400", "vibDepth": 0.3, "vibSpeed": 6, "echoDelay": 150, "echoAmount": 0.4 },
+    { "type": "tone", "wave": "saw", "sustain": 300, "decay": 700, "freq": 131, "repeat": 90, "slide": 1, "lpf": 1200, "lpfSweep": 1, "volume": 0.5 },
+    { "type": "seq", "wave": "square", "duty": 0.125, "notes": [[1046, 90], [1318, 90], [1568, 90], [2093, 400]], "volume": 0.3, "delay": 20 } ] }

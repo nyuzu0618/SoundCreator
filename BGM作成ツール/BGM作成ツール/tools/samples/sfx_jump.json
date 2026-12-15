@@ -1,0 +1,2 @@
+{ "version": 1, "name": "se_test_jump", "seed": 101, "importance": "medium", "preGap": 0, "peak": 0.55,
+  "layers": [ { "type": "tone", "wave": "square", "duty": 0.5, "dutySweep": -1.5, "attack": 0, "sustain": 50, "decay": 100, "freq": 300, "slide": 6.5 } ] }

@@ -5,19 +5,24 @@
  *   node tools/check.js style <スタイルID> <シード> [--out 出力.wav] … スタイル＋シードで作って調べる（16小節・調はシードで決まる）
  *   node tools/check.js wav <ファイル.wav> [--kind loop|jingle]   … WAV を直接調べる（既定は loop）
  *   node tools/check.js levels <a.wav> <b.wav> ...               … 強さレベル別：合計の最大音量
- *   node tools/check.js all                                      … 下の TARGETS をまとめて調べる
+ *   node tools/check.js sfx <効果音データ.json> [--out 出力.wav]   … 効果音を書き出して調べる（NaN なし・最後が無音へ・最大音量が peak どおり・直前の間が無音）
+ *   node tools/check.js importance <小.json> <中.json> ... [--out フォルダ] … 重要度の順に並べた効果音：上ほど長さ・RMS・最大音量が大きいか（--out で <name>.wav を書き出す）
+ *   node tools/check.js all                                    … 下の TARGETS をまとめて調べる
  * 基準を外れたものがあれば終了コード 1。
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const E = require('../engine.js');
+const Sfx = require('../sfx.js');
 
 const LIMIT_PEAK = 0.76;       // 最大音量の上限
 const LIMIT_LEVELS_SUM = 1.0;  // 強さレベル別の合計の上限（未満）
 const JINGLE_TAIL_MS = 10;     // ジングルの最後の何 ms を見るか
 const JINGLE_END_MAX = 0.01;   // ジングルの最後のサンプルの上限
 const SLOW_RENDER_MS = 30000;  // 書き出し時間の目安
+const SFX_PEAK_LIMIT = 0.9;    // 効果音の最大音量の上限（重要度「特大」の目安）
+const SFX_PEAK_TOL = 0.002;    // 効果音の最大音量と peak のずれの許容
 
 // all で調べる対象
 const TARGETS = [
@@ -40,6 +45,15 @@ const TARGETS = [
 	{ type: 'song', file: path.join(__dirname, 'samples', 'intro_loop.json') },
 	{ type: 'hurry', file: path.join(__dirname, 'samples', 'intro_loop.json'), rate: 1.25 },
 	{ type: 'hurry', file: path.join(__dirname, 'samples', 'swing_4_4.json'), rate: 1.5 },
+	// 03_01：効果音エンジン（確認用の手作りデータ）と、今の画面の古い効果音9つ
+	...['jump', 'coin', 'explosion', 'metal_hit', 'seq_fanfare', 'legacy_word'].map((n) => ({ type: 'sfx', file: path.join(__dirname, 'samples', `sfx_${n}.json`) })),
+	{ type: 'sfxLegacy' },
+	// 03_02：重要度（手作りの4つ。小 < 中 < 大 < 特大 で長さ・RMS・最大音量が大きくなる。直前の間・最大音量は重要度の既定値）
+	// 03_03：おまかせ生成（全種類 × シード 101〜103 は種類ごとの既定の重要度。シード 101 は4つの重要度すべても）と、少し変える・変化版
+	...Object.keys(Sfx.KINDS).flatMap((kind) => [101, 102, 103].map((seed) => ({ type: 'gen', kind, seed }))),
+	...Object.keys(Sfx.KINDS).flatMap((kind) => Sfx.IMPORTANCES.map((importance) => ({ type: 'gen', kind, seed: 101, importance }))),
+	...['jump', 'explosion', 'decide'].map((kind) => ({ type: 'var', kind, seed: 101 })),
+	{ type: 'importance', name: '手作り', files: ['small', 'medium', 'large', 'huge'].map((n) => path.join(__dirname, 'samples', `sfx_importance_${n}.json`)) },
 ];
 
 // ------------------------------------------------------------ 曲を作る
@@ -125,21 +139,138 @@ function check(a, kind, opts) {
 	if (kind === 'introLoop' && opts.introSamples !== undefined && opts.intro && opts.intro.left.length !== opts.introSamples) {
 		errors.push(`イントロの長さ ${opts.intro.left.length} ≠ ${opts.introSamples} サンプル`);
 	}
-	if (kind === 'jingle') {
-		const n = Math.min(m.length, Math.round(sr * JINGLE_TAIL_MS / 1000));
-		const seg = Math.max(1, Math.floor(n / 4)), start = m.length - n;
-		let prev = Infinity;
-		for (let k = 0; k < 4 && n > 0; k++) {
-			let mx = 0;
-			for (let i = start + k * seg; i < Math.min(m.length, start + (k + 1) * seg); i++) mx = Math.max(mx, Math.abs(a.left[i]), Math.abs(a.right[i]));
-			if (mx > prev + 1e-4) { errors.push(`最後の ${JINGLE_TAIL_MS}ms が小さくなっていない`); break; }
-			prev = mx;
-		}
-		const end = Math.max(Math.abs(a.left[m.length - 1] || 0), Math.abs(a.right[m.length - 1] || 0));
-		if (end > JINGLE_END_MAX) errors.push(`最後のサンプル ${end.toFixed(4)} > ${JINGLE_END_MAX}`);
-	}
+	if (kind === 'jingle') errors.push(...tailErrors(a, m.length, sr));
 	if (opts.ms !== undefined && opts.ms > SLOW_RENDER_MS) console.log(`  ※書き出しに ${(opts.ms / 1000).toFixed(1)}秒（目安 ${SLOW_RENDER_MS / 1000}秒）`);
 	return { m, errors };
+}
+
+// 最後の JINGLE_TAIL_MS が無音へ向かって小さくなっているか（ジングル・効果音）
+function tailErrors(a, len, sr) {
+	const errors = [];
+	const n = Math.min(len, Math.round(sr * JINGLE_TAIL_MS / 1000));
+	const seg = Math.max(1, Math.floor(n / 4)), start = len - n;
+	let prev = Infinity;
+	for (let k = 0; k < 4 && n > 0; k++) {
+		let mx = 0;
+		for (let i = start + k * seg; i < Math.min(len, start + (k + 1) * seg); i++) mx = Math.max(mx, Math.abs(a.left[i]), Math.abs(a.right[i]));
+		if (mx > prev + 1e-4) { errors.push(`最後の ${JINGLE_TAIL_MS}ms が小さくなっていない`); break; }
+		prev = mx;
+	}
+	const end = Math.max(Math.abs(a.left[len - 1] || 0), Math.abs(a.right[len - 1] || 0));
+	if (end > JINGLE_END_MAX) errors.push(`最後のサンプル ${end.toFixed(4)} > ${JINGLE_END_MAX}`);
+	return errors;
+}
+
+// ------------------------------------------------------------ 効果音  spec_detail §13
+// 基準：NaN なし・最後が無音へ向かう・最大音量が peak どおり（上限 0.9）・頭の直前の間がぴったり無音・同じデータなら同じ音
+function checkSfx(name, data, out) {
+	const errs = Sfx.validate(data);
+	if (errs.length) { console.log(`NG 効果音 ${name}: 効果音データのまちがい：${errs.join(' / ')}`); return false; }
+	const d = Sfx.normalize(data);
+	const t0 = Date.now();
+	const a = Sfx.render(data);
+	const ms = Date.now() - t0;
+	const m = measure(a);
+	const errors = [];
+	if (m.length === 0) errors.push('長さが 0');
+	if (m.bad) errors.push(`数値でない値が ${m.bad} 個`);
+	if (Math.abs(m.peak - d.peak) > SFX_PEAK_TOL) errors.push(`最大音量 ${m.peak.toFixed(3)} ≠ 指定 ${d.peak}`);
+	if (m.peak > SFX_PEAK_LIMIT + 1e-6) errors.push(`最大音量 ${m.peak.toFixed(3)} > ${SFX_PEAK_LIMIT}`);
+	errors.push(...tailErrors(a, m.length, a.sampleRate || E.SR));
+	const pre = Math.round(E.SR * d.preGap / 1000);
+	let preBad = 0;
+	for (let i = 0; i < Math.min(pre, m.length); i++) if (a.left[i] !== 0 || a.right[i] !== 0) preBad++;
+	if (preBad) errors.push(`直前の間（${d.preGap}ms）に音が ${preBad} サンプル`);
+	if (pre >= m.length) errors.push('直前の間のあとに音がない');
+	const b = Sfx.render(JSON.parse(JSON.stringify(data)));
+	if (!Buffer.from(E.toWav(a.left, a.right)).equals(Buffer.from(E.toWav(b.left, b.right)))) errors.push('同じデータで同じ音にならない');
+	if (out) writeWav(out, a);
+	console.log(`${errors.length ? 'NG' : 'OK'} 効果音 ${name}: ${(m.length / E.SR * 1000).toFixed(0)}ms（直前の間 ${d.preGap}ms）  層 ${d.layers.length}  ` +
+		`重要度 ${d.importance}  最大音量 ${m.peak.toFixed(3)}（指定 ${d.peak}）  RMS ${m.rms.toFixed(3)}  NaN ${m.bad}  書き出し ${ms}ms`);
+	for (const e of errors) console.log('   - ' + e);
+	return errors.length === 0;
+}
+
+// 長さ（直前の間を除く ms）・層の数・直前の間が重要度の範囲に入っているか
+function rangeErrors(d, ms) {
+	const imp = Sfx.IMPORTANCE[d.importance], errors = [];
+	if (ms < imp.length[0] || ms > imp.length[1]) errors.push(`長さ ${ms.toFixed(0)}ms が ${imp.label} の範囲 ${imp.length.join('〜')}ms の外`);
+	if (d.layers.length < imp.layers[0] || d.layers.length > imp.layers[1]) errors.push(`層 ${d.layers.length} が ${imp.label} の範囲 ${imp.layers.join('〜')} の外`);
+	if (d.preGap < imp.preGap[0] || d.preGap > imp.preGap[1]) errors.push(`直前の間 ${d.preGap}ms が ${imp.label} の範囲 ${imp.preGap.join('〜')}ms の外`);
+	return errors;
+}
+
+// おまかせ生成：基準（checkSfx）と重要度の範囲。同じ種類・シード・重要度なら同じデータか
+function checkGenerate(kind, seed, importance) {
+	const name = `${kind} シード${seed}` + (importance ? ` ${importance}` : '');
+	const d = Sfx.generate(kind, seed, importance);
+	let ok = checkSfx(name, d);
+	const errors = rangeErrors(Sfx.normalize(d), Sfx.soundMs(d));
+	if (JSON.stringify(Sfx.generate(kind, seed, importance)) !== JSON.stringify(d)) errors.push('同じ種類・シードで同じデータにならない');
+	if (importance && d.importance !== importance) errors.push(`重要度が ${d.importance}（${importance} のはず）`);
+	for (const e of errors) console.log(`   - ${name}：${e}`);
+	return ok && errors.length === 0;
+}
+
+// 少し変える・変化版：名前・数・もとと違うこと・基準
+function checkVariations(kind, seed) {
+	const base = Sfx.generate(kind, seed);
+	const errors = [];
+	const m = Sfx.mutate(base, seed + 1);
+	if (Sfx.validate(m).length) errors.push('少し変えたデータにまちがい：' + Sfx.validate(m).join(' / '));
+	if (JSON.stringify(m.layers) === JSON.stringify(base.layers)) errors.push('少し変えても同じ');
+	const one = Sfx.variations(base, 1);
+	if (one.length !== 1 || one[0].name !== base.name) errors.push('変化版1個の名前が ' + (one[0] && one[0].name));
+	const list = Sfx.variations(base, 8);
+	if (list.length !== 8) errors.push('変化版の数が ' + list.length);
+	list.forEach((d, i) => { if (d.name !== `${base.name}_${i + 1}`) errors.push('変化版の名前が ' + d.name); });
+	const pitch = (d) => { const l = Sfx.normalize(d).layers[0]; return l.type === 'seq' ? l.notes[0][0] : l.freq; };
+	const f0 = pitch(base);
+	for (const d of list.slice(1)) {
+		const f = pitch(d);
+		if (Math.abs(f / f0 - 1) > 0.031) errors.push(`${d.name} の高さのずれ ${((f / f0 - 1) * 100).toFixed(1)}%（±3% まで）`);
+		const pk = Sfx.normalize(d).peak / Sfx.normalize(base).peak;
+		if (Math.abs(pk - 1) > 0.101) errors.push(`${d.name} の音量のずれ ${((pk - 1) * 100).toFixed(1)}%（±10% まで）`);
+	}
+	if (new Set(list.map((d) => JSON.stringify(d.layers))).size !== 8) errors.push('同じ変化版がある');
+	let ok = true;
+	for (const d of [m, ...list]) {
+		const a = Sfx.render(d), mm = measure(a);
+		if (mm.bad || tailErrors(a, mm.length, E.SR).length) { ok = false; errors.push(d.name + ' が基準を外れた'); }
+	}
+	console.log(`${errors.length ? 'NG' : 'OK'} 変化版 ${kind} シード${seed}: 少し変える＋変化版8個（${list.map((d) => d.name).join(' ')}）`);
+	for (const e of errors) console.log('   - ' + e);
+	return ok && errors.length === 0;
+}
+
+function readSfxFile(file) { return { name: path.basename(file), data: JSON.parse(fs.readFileSync(file, 'utf8')) }; }
+
+// 同じセットの中で、重要度が上の音ほど長さ・RMS・最大音量が大きいか（spec_detail §13）。
+// あわせて、1つずつの基準（checkSfx）と、長さ（直前の間を除く）・層の数・直前の間が重要度の範囲に入っているかも見る。
+// RMS は直前の間を除いた音の部分で測る。list は [{ name, data }]、outDir を渡すと <name>.wav を書き出す
+function checkImportance(setName, list, outDir) {
+	let ok = true;
+	const rows = list.map(({ name, data }) => {
+		const d = Sfx.normalize(data);
+		ok = checkSfx(name, data, outDir ? path.join(outDir, d.name + '.wav') : null) && ok;
+		const a = Sfx.render(data), pre = Math.round(E.SR * d.preGap / 1000);
+		const body = measure({ left: a.left.subarray(pre), right: a.right.subarray(pre) });
+		const errors = rangeErrors(d, body.length / E.SR * 1000);
+		return { name, d, rank: Sfx.IMPORTANCES.indexOf(d.importance), length: a.left.length, rms: body.rms, peak: body.peak, errors };
+	});
+	const errors = [];
+	for (const r of rows) for (const e of r.errors) errors.push(`${r.name}：${e}`);
+	for (let i = 1; i < rows.length; i++) {
+		const p = rows[i - 1], r = rows[i];
+		if (r.rank <= p.rank) { errors.push(`${r.name} の重要度が ${p.name} より上ではない（重要度の順に並べる）`); continue; }
+		for (const [key, label] of [['length', '長さ'], ['rms', 'RMS'], ['peak', '最大音量']]) {
+			if (!(r[key] > p[key])) errors.push(`${r.name} の${label}が ${p.name} 以下`);
+		}
+	}
+	console.log(`${errors.length ? 'NG' : 'OK'} 重要度の順 ${setName}: ` + rows.map((r) =>
+		`${Sfx.IMPORTANCE[r.d.importance].label} ${(r.length / E.SR * 1000).toFixed(0)}ms/RMS ${r.rms.toFixed(3)}/最大 ${r.peak.toFixed(2)}`).join(' < '));
+	for (const e of errors) console.log('   - ' + e);
+	return ok && errors.length === 0;
 }
 
 function songKind(song) { return song.kind || 'loop'; }
@@ -228,6 +359,8 @@ function main(argv) {
 		return checkSong(path.basename(args[0]), song, out);
 	}
 	if (cmd === 'style') return checkSong(`${args[0]} シード${args[1]}`, songFromStyle(args[0], args[1]), out);
+	if (cmd === 'importance') return checkImportance('指定の' + args.length + 'つ', args.map(readSfxFile), out);
+	if (cmd === 'sfx') return checkSfx(path.basename(args[0]), JSON.parse(fs.readFileSync(args[0], 'utf8')), out);
 	if (cmd === 'wav') return checkWav(args[0], kind);
 	if (cmd === 'levels') return checkLevels(args);
 	if (cmd === 'all') {
@@ -243,6 +376,11 @@ function main(argv) {
 				const song = JSON.parse(fs.readFileSync(t.file, 'utf8'));
 				ok = checkSong(`急げ版×${t.rate} ${path.basename(t.file)}`, song, null, t.rate) && ok;
 			}
+			else if (t.type === 'sfx') ok = checkSfx(path.basename(t.file), JSON.parse(fs.readFileSync(t.file, 'utf8'))) && ok;
+			else if (t.type === 'gen') ok = checkGenerate(t.kind, t.seed, t.importance) && ok;
+			else if (t.type === 'var') ok = checkVariations(t.kind, t.seed) && ok;
+			else if (t.type === 'importance') ok = checkImportance(t.name, t.files.map(readSfxFile)) && ok;
+			else if (t.type === 'sfxLegacy') for (const se of Sfx.PRESETS) ok = checkSfx(se.file + '（古い形）', se) && ok;
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
 			else if (t.type === 'test') ok = require(t.file).run() && ok;
 			else if (t.type === 'reverb') {
@@ -266,4 +404,4 @@ if (require.main === module) {
 	process.exitCode = ok ? 0 : 1;
 }
 
-module.exports = { readWav, measure, check, checkSong, checkWav, checkLevels, songFromStyle };
+module.exports = { readWav, measure, check, checkSfx, checkSong, checkWav, checkLevels, songFromStyle };
