@@ -1,8 +1,9 @@
 /*
  * BGM作成ツール コマンド版（開発用。Node.js が必要）
- *   node render_cli.js generate <おすすめのID> <シード> <曲データの保存先フォルダ> <WAVの保存先フォルダ> [bright]
- *       bright を付けると「明るめ」で作る（テンポも少し速くなる）
- *       例）node render_cli.js generate title 101 曲データ ..\TypingGame\Assets\Sound
+ *   node render_cli.js generate <スタイルID> <シード> <ファイル名> <曲データの保存先フォルダ> <WAVの保存先フォルダ> [bright]
+ *       ファイル名は拡張子なし（<ファイル名>.json と <ファイル名>.wav を書き出す）。16小節、調・テンポはシードで決まる
+ *       bright を付けると「明るめ」で作る（スタイルに明るめの設定があるときだけ。テンポも少し速くなる）
+ *       例）node render_cli.js generate basic_calm 101 bgm_title 曲データ ..\TypingGame\Assets\Sound
  *   node render_cli.js render <曲データ.json> <出力.wav>   … 曲データは v2 の形（version 1 は読み込めない）
  *       kind が introLoop なら <出力>_intro.wav と <出力>_loop.wav の2つを書き出す（jingle は余韻が消えるまで）
  *   node render_cli.js hurry <曲データ.json> <出力.wav> [倍率]  … 急げ版（テンポ×倍率。1.1～1.5、既定 1.25）
@@ -37,17 +38,17 @@ function writeWav(file, r) {
 
 const [cmd, ...args] = process.argv.slice(2);
 if (cmd === 'generate') {
-	const [id, seed, songDir, wavDir, opt] = args;
+	const [id, seed, file, songDir, wavDir, opt] = args;
 	const bright = opt === 'bright';
-	const p = E.PRESETS.find((x) => x.id === id);
-	if (!p) throw new Error('おすすめのIDが違います: ' + E.PRESETS.map((x) => x.id).join(', '));
-	const label = p.label.replace(/※.*/, '').trim();
-	const song = E.generate({ mood: p.mood, bpm: p.bpm + (bright ? E.BRIGHT_BPM_ADD : 0), key: p.key, bars: p.bars, seed: Number(seed), name: bright ? label + '（明るめ）' : p.label, bright });
+	const st = E.getStyle(id);
+	if (!st) throw new Error('スタイルIDが違います: ' + E.STYLES.map((x) => x.id).join(', '));
+	if (!file || !songDir || !wavDir) throw new Error('使い方：generate <スタイルID> <シード> <ファイル名> <曲データの保存先> <WAVの保存先> [bright]');
+	const song = E.generate({ style: id, seed: Number(seed), bars: 16, bright, name: st.label + (bright && st.bright ? '（明るめ）' : '') });
 	fs.mkdirSync(songDir, { recursive: true });
-	fs.writeFileSync(path.join(songDir, p.file + '.json'), JSON.stringify(song, null, 1));
+	fs.writeFileSync(path.join(songDir, file + '.json'), JSON.stringify(song, null, 1));
 	const r = E.render(song);
-	stats(p.file, r);
-	writeWav(path.join(wavDir, p.file + '.wav'), r);
+	stats(file, r);
+	writeWav(path.join(wavDir, file + '.wav'), r);
 }
 else if (cmd === 'render' || cmd === 'hurry') {
 	const [songFile, out, rate] = args;

@@ -74,8 +74,7 @@
 	<aside>
 		<section>
 			<h2>① おまかせ生成</h2>
-			<label class="row"><span>おすすめ</span><select id="preset"></select></label>
-			<label class="row"><span>雰囲気</span><select id="mood"></select></label>
+			<label class="row"><span>スタイル</span><select id="style"></select></label>
 			<label class="row"><span>テンポ（BPM）</span><input type="number" id="genBpm" min="50" max="220"></label>
 			<label class="row"><span>調</span><select id="genKey"></select></label>
 			<label class="row"><span>長さ</span><select id="genBars"><option value="8">8小節</option><option value="16">16小節</option><option value="24">24小節</option><option value="32">32小節</option></select></label>
@@ -207,6 +206,8 @@ const E = BgmEngine;
 const $ = (id) => document.getElementById(id);
 const COLORS = { melody: '#ffb020', bass: '#40d0ff', chord: '#60e080', drums: '#ff7ab0' };
 const CELL_W = 20, CELL_H = 16, KEY_W = 90;
+// ゲームで使う BGM のファイル名（前の PRESETS から移した。ゲーム側の名前に合わせる）
+const GAME_FILES = ['bgm_title', 'bgm_game', 'bgm_result', 'bgm_title2', 'bgm_game_normal', 'bgm_game_hard'];
 
 let song = null;
 let selKind = 'melody';  // 選んでいるパートの id
@@ -328,8 +329,8 @@ function rows() {
 	return r;
 }
 function scaleSet() {
-	const g = song.gen || { mood: 'bright', key: 0 };
-	const sc = (E.MOODS[g.mood] || E.MOODS.bright).minor && !g.bright ? E.MINOR : E.MAJOR;
+	const g = song.gen || {};
+	const sc = E.SCALES[g.scale] || E.SCALES.major;
 	return { key: g.key || 0, set: new Set(sc.map((x) => (x + (g.key || 0)) % 12)) };
 }
 function drawRoll() {
@@ -453,24 +454,24 @@ function refreshSong() {
 }
 function refreshSongInfo() {
 	const g = song.gen || {};
-	const mood = E.MOODS[g.mood];
+	const st = g.style && E.getStyle(g.style);
 	$('songInfo').textContent = `${E.lengthSeconds(song).toFixed(1)}秒でループ　` +
-		(mood ? `雰囲気：${mood.label}${g.bright ? '（明るめ）' : ''}　調：${E.KEY_NAMES[g.key]}${mood.minor && !g.bright ? '短調' : '長調'}　シード：${g.seed}` : '');
+		(st ? `スタイル：${st.label}${g.bright ? '（明るめ）' : ''}　調：${E.KEY_NAMES[g.key]} ${E.SCALE_NAMES[g.scale] || ''}　シード：${g.seed}` : '');
 }
-function applyPreset() {
-	const p = E.PRESETS[$('preset').value];
-	if (!p) return;
-	$('mood').value = p.mood; $('genBpm').value = p.bpm + ($('bright').checked ? E.BRIGHT_BPM_ADD : 0); $('genKey').value = p.key; $('genBars').value = p.bars;
-	$('fileName').value = p.file;
-	$('customRow').style.display = 'none';
+// 選んだスタイルのおすすめテンポ（範囲の真ん中。明るめなら少し速く）
+function applyStyle() {
+	const st = E.getStyle($('style').value);
+	if (!st) return;
+	const r = Array.isArray(st.bpm) ? st.bpm : [st.bpm || 120, st.bpm || 120];
+	$('genBpm').value = Math.round((r[0] + r[1]) / 2) + ($('bright').checked && st.bright ? st.bright.bpmAdd || 0 : 0);
 }
 
 function doGenerate() {
 	if (song) snapshot();
-	const p = E.PRESETS[$('preset').value];
+	const st = E.getStyle($('style').value);
 	song = E.generate({
-		mood: $('mood').value, bpm: Number($('genBpm').value) || 120, key: Number($('genKey').value), bars: Number($('genBars').value),
-		seed: Number($('seed').value) || 1, name: (p ? p.label.replace(/※.*/, '').trim() : '') + ($('bright').checked ? '（明るめ）' : ''),
+		style: st.id, bpm: Number($('genBpm').value) || 120, key: Number($('genKey').value), bars: Number($('genBars').value),
+		seed: Number($('seed').value) || 1, name: st.label + ($('bright').checked && st.bright ? '（明るめ）' : ''),
 		bright: $('bright').checked,
 	});
 	refreshSong();
@@ -483,8 +484,8 @@ document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('cli
 	document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
 	document.querySelectorAll('main').forEach((m) => m.classList.toggle('on', m.id === b.dataset.tab));
 }));
-$('preset').addEventListener('change', applyPreset);
-$('bright').addEventListener('change', applyPreset);  // テンポのおすすめを合わせる
+$('style').addEventListener('change', applyStyle);
+$('bright').addEventListener('change', applyStyle);  // テンポのおすすめを合わせる
 $('dice').addEventListener('click', () => { $('seed').value = 1 + Math.floor(Math.random() * 99999); });
 $('generate').addEventListener('click', doGenerate);
 $('wave').addEventListener('change', () => { snapshot(); track(selKind).instrument = $('wave').value; changed(); player.preview(track(selKind), track(selKind).role === 'bass' ? 48 : 72); });
@@ -492,6 +493,7 @@ $('env').addEventListener('change', () => { snapshot(); track(selKind).params.en
 $('vol').addEventListener('change', () => { snapshot(); track(selKind).volume = Number($('vol').value); changed(); });
 $('pan').addEventListener('change', () => { snapshot(); track(selKind).pan = Number($('pan').value); changed(); });
 $('regenPart').addEventListener('click', () => {
+	if (!song.gen || !song.gen.style) { alert('この曲はパートの作り直しに対応していません（スタイルで作った曲だけ）'); return; }
 	snapshot();
 	// たまたま同じ型になったときは、変わるまで作り直す
 	const before = JSON.stringify(track(selKind).notes);
@@ -617,14 +619,14 @@ function buildSeCards() {
 }
 
 // ------------------------------------------------------------ はじめに
-fillSelect($('preset'), E.PRESETS.map((p, i) => [i, p.label]));
-fillSelect($('mood'), Object.entries(E.MOODS).map(([k, m]) => [k, m.label]));
+fillSelect($('style'), E.STYLES.filter((st) => st.genre !== 'test').map((st) => [st.id, st.label]));
 fillSelect($('genKey'), E.KEY_NAMES.map((n, i) => [i, n]));
 fillSelect($('wave'), Object.entries(E.WAVES));
 fillSelect($('env'), Object.entries(E.ENVS).map(([k, v]) => [k, v.label]));
-fillSelect($('fileName'), E.PRESETS.map((p) => [p.file, p.file + '.wav']).concat([['__custom', 'その他（名前を入力）']]));
+fillSelect($('fileName'), GAME_FILES.map((f) => [f, f + '.wav']).concat([['__custom', 'その他（名前を入力）']]));
 $('seed').value = 101;
-applyPreset();
+$('style').value = 'basic_calm';
+applyStyle();
 doGenerate();
 undoStack = [];
 buildSeCards();

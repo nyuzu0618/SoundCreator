@@ -92,7 +92,7 @@ function run() {
 	}
 	const bad = C.regenerateWithProgression(w, 'I IV X V');
 	t('regenerateWithProgression：読めない文字は位置と理由', !bad.ok && bad.pos === 5 && !!bad.reason);
-	t('regenerateWithProgression：前の雰囲気の曲は対象外', !C.regenerateWithProgression(E.generate({ mood: 'calm', bpm: 120, key: 0, bars: 8, seed: 1 }), 'I IV V I').ok);
+	t('regenerateWithProgression：スタイルで作っていない曲は対象外', !C.regenerateWithProgression(Object.assign({}, a, { gen: {} }), 'I IV V I').ok);
 
 	// 明るめ（スタイルの任意設定）
 	const br = gen({ bright: true });

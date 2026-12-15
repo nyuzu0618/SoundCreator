@@ -1,5 +1,5 @@
 /*
- * BGM作成ツール 場面スタイル（雰囲気・おすすめの条件・明るめ）
+ * BGM作成ツール 場面スタイル定義（型の表・スタイル・役割ごとのミックス）
  * BgmEngine.Styles にぶら下がる。ほかのファイルには依存しない。
  */
 (function (root, factory) {
@@ -8,85 +8,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
 	'use strict';
 
-	const MOODS = {
-		calm: {
-			label: '落ち着いた', minor: false,
-			progs: [[0, 5, 3, 4], [0, 4, 5, 3], [3, 4, 0, 0], [5, 3, 0, 4], [0, 3, 5, 4]],
-			rhythms: [
-				[[0, 4], [4, 4], [8, 8]], [[0, 6], [6, 2], [8, 4], [12, 4]],
-				[[0, 8], [8, 4], [12, 4]], [[0, 4], [4, 2], [6, 2], [8, 8]],
-			],
-			ending: [[0, 4], [4, 4], [8, 8]],
-			tracks: {
-				melody: { wave: 'bell', env: 'long', volume: 0.5, pan: 0 },
-				bass: { wave: 'triangle', env: 'long', volume: 0.6, pan: 0 },
-				chord: { wave: 'sine', env: 'normal', volume: 0.28, pan: -0.2 },
-				drums: { volume: 0.35, pan: 0.1 },
-			},
-		},
-		bright: {
-			label: '明るい', minor: false,
-			progs: [[0, 4, 5, 3], [3, 4, 0, 5], [0, 3, 4, 4], [5, 3, 4, 0], [0, 5, 3, 4]],
-			rhythms: [
-				[[0, 2], [2, 2], [4, 2], [6, 2], [8, 4], [12, 4]], [[0, 3], [3, 3], [6, 2], [8, 2], [10, 2], [12, 4]],
-				[[0, 4], [4, 2], [6, 2], [8, 6], [14, 2]], [[0, 2], [4, 2], [6, 2], [8, 2], [10, 2], [12, 2], [14, 2]],
-			],
-			ending: [[0, 2], [2, 2], [4, 4], [8, 8]],
-			tracks: {
-				melody: { wave: 'square', env: 'normal', volume: 0.4, pan: 0 },
-				bass: { wave: 'triangle', env: 'normal', volume: 0.7, pan: 0 },
-				chord: { wave: 'pulse25', env: 'short', volume: 0.25, pan: -0.25 },
-				drums: { volume: 0.55, pan: 0.1 },
-			},
-		},
-		intense: {
-			label: '激しい', minor: true,
-			progs: [[0, 5, 6, 0], [0, 3, 6, 5], [5, 6, 0, 0], [0, 6, 5, 4], [0, 5, 2, 6]],
-			rhythms: [
-				[[0, 2], [2, 1], [3, 1], [4, 2], [6, 2], [8, 2], [10, 2], [12, 4]],
-				[[0, 1], [1, 1], [2, 2], [4, 1], [5, 1], [6, 2], [8, 4], [12, 2], [14, 2]],
-				[[0, 3], [3, 3], [6, 2], [8, 3], [11, 3], [14, 2]],
-				[[0, 2], [2, 2], [4, 2], [6, 2], [8, 1], [9, 1], [10, 2], [12, 2], [14, 2]],
-			],
-			ending: [[0, 2], [2, 2], [4, 2], [6, 2], [8, 8]],
-			tracks: {
-				melody: { wave: 'pulse25', env: 'normal', volume: 0.4, pan: 0 },
-				bass: { wave: 'saw', env: 'short', volume: 0.5, pan: 0 },
-				chord: { wave: 'pulse12', env: 'short', volume: 0.22, pan: -0.25 },
-				drums: { volume: 0.65, pan: 0.1 },
-			},
-		},
-	};
-
-	// ゲームで使うファイル名と、おすすめの条件
-	const PRESETS = [
-		{ id: 'title', label: 'タイトル用（落ち着いた）', file: 'bgm_title', mood: 'calm', bpm: 96, key: 0, bars: 16 },
-		{ id: 'game', label: 'ゲーム用（明るい）', file: 'bgm_game', mood: 'bright', bpm: 150, key: 2, bars: 16 },
-		{ id: 'result', label: 'リザルト用（明るい・ゆったり）', file: 'bgm_result', mood: 'bright', bpm: 116, key: 5, bars: 8 },
-		{ id: 'title2', label: 'タイトル用2（落ち着いた）※ゲーム側は次の段階で対応', file: 'bgm_title2', mood: 'calm', bpm: 88, key: 7, bars: 16 },
-		{ id: 'game_normal', label: 'ゲーム用・ふつう ※ゲーム側は次の段階で対応', file: 'bgm_game_normal', mood: 'bright', bpm: 160, key: 9, bars: 16 },
-		{ id: 'game_hard', label: 'ゲーム用・むずかしい（激しい）※ゲーム側は次の段階で対応', file: 'bgm_game_hard', mood: 'intense', bpm: 172, key: 9, bars: 16 },
-	];
-
-	// 「明るめ」にしたときの和音の進行（長調。暗い和音を減らす）と音色
-	const BRIGHT = {
-		calm: {
-			progs: [[0, 4, 5, 3], [3, 4, 0, 0], [0, 3, 4, 0], [0, 5, 3, 4], [3, 0, 4, 0]],
-			tracks: { chord: { wave: 'triangle', env: 'normal', volume: 0.3, pan: -0.2 }, drums: { volume: 0.4, pan: 0.1 } },
-		},
-		bright: {
-			progs: [[0, 4, 5, 3], [3, 4, 0, 5], [0, 3, 4, 4], [0, 3, 0, 4], [3, 4, 2, 5]],
-			tracks: { melody: { wave: 'pulse25', env: 'normal', volume: 0.42, pan: 0 }, chord: { wave: 'square', env: 'short', volume: 0.22, pan: -0.25 }, drums: { volume: 0.6, pan: 0.1 } },
-		},
-		intense: {
-			progs: [[0, 4, 5, 3], [0, 5, 3, 4], [0, 3, 4, 4], [3, 4, 0, 0], [0, 4, 3, 4]],
-			tracks: { melody: { wave: 'square', env: 'normal', volume: 0.4, pan: 0 }, chord: { wave: 'pulse25', env: 'short', volume: 0.22, pan: -0.25 } },
-		},
-	};
-	const BRIGHT_BPM_ADD = 8;  // 明るめのときのおすすめテンポの上げ幅
-
 	// ============================================================ 場面スタイル定義（spec_detail §6）
-	// 共通の作曲部（Composer.generate に style を渡したとき）が使う。上の MOODS・PRESETS は 02_08 で移す。
+	// 共通の作曲部（Composer.generate）が使う。
 
 	// ------------------------------------------------------------ 型の表（スタイル間で使い回す）
 	// PATTERN_LIB[型の名前] = { role, meters: { 拍子: { items, ending?, fills? } } }。items から A・B… ごとに1つ選ぶ
@@ -162,7 +85,158 @@
 			role: 'perc',
 			meters: { '4/4': { items: [[[2, 2, 0.25], [6, 2, 0.25], [10, 2, 0.25], [14, 2, 0.25]], [[7, 3, 0.3], [15, 3, 0.3]]] } },
 		},
+
+		// ---------------------------------------- 基本スタイル（basic_calm / basic_bright / basic_intense）用。前の雰囲気の型を移したもの
+		melody_calm: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [[[0, 4], [4, 4], [8, 8]], [[0, 6], [6, 2], [8, 4], [12, 4]], [[0, 8], [8, 4], [12, 4]], [[0, 4], [4, 2], [6, 2], [8, 8]]],
+					ending: [[0, 4], [4, 4], [8, 8]],
+				},
+			},
+		},
+		melody_bright: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2], [2, 2], [4, 2], [6, 2], [8, 4], [12, 4]], [[0, 3], [3, 3], [6, 2], [8, 2], [10, 2], [12, 4]],
+						[[0, 4], [4, 2], [6, 2], [8, 6], [14, 2]], [[0, 2], [4, 2], [6, 2], [8, 2], [10, 2], [12, 2], [14, 2]],
+					],
+					ending: [[0, 2], [2, 2], [4, 4], [8, 8]],
+				},
+			},
+		},
+		melody_intense: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2], [2, 1], [3, 1], [4, 2], [6, 2], [8, 2], [10, 2], [12, 4]],
+						[[0, 1], [1, 1], [2, 2], [4, 1], [5, 1], [6, 2], [8, 4], [12, 2], [14, 2]],
+						[[0, 3], [3, 3], [6, 2], [8, 3], [11, 3], [14, 2]],
+						[[0, 2], [2, 2], [4, 2], [6, 2], [8, 1], [9, 1], [10, 2], [12, 2], [14, 2]],
+					],
+					ending: [[0, 2], [2, 2], [4, 2], [6, 2], [8, 8]],
+				},
+			},
+		},
+		chord_calm: {
+			role: 'chord',
+			meters: {
+				'4/4': {
+					items: [
+						{ step: 2, seq: [0, 1, 2, 3, 2, 1, 0, 1] }, { step: 2, seq: [0, 2, 1, 3, 1, 2, 0, 2] },
+						{ step: 2, seq: [0, 1, 2, 1, 3, 2, 1, 2] }, { hits: [[0, 8], [8, 8]] },
+					],
+				},
+			},
+		},
+		chord_bright: {
+			role: 'chord',
+			meters: {
+				'4/4': {
+					items: [
+						{ hits: [[2, 2], [6, 2], [10, 2], [14, 2]] }, { hits: [[0, 3], [3, 3], [6, 2], [8, 3], [11, 3], [14, 2]] },
+						{ step: 2, seq: [0, 1, 2, 3, 0, 1, 2, 3] }, { hits: [[0, 4], [6, 2], [8, 4], [14, 2]] },
+					],
+				},
+			},
+		},
+		chord_intense: {
+			role: 'chord',
+			meters: {
+				'4/4': {
+					items: [
+						{ step: 1, seq: [0, 2, 3, 2] }, { step: 1, seq: [0, 1, 2, 3] }, { step: 1, seq: [3, 2, 1, 0] },
+						{ hits: [[0, 2], [2, 2], [4, 2], [6, 2], [8, 2], [10, 2], [12, 2], [14, 2]] },
+					],
+				},
+			},
+		},
+		bass_calm: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 8, 0], [8, 8, 7]], [[0, 12, 0], [12, 4, 7]],
+						[[0, 4, 0], [4, 4, 7], [8, 4, 12], [12, 4, 7]], [[0, 6, 0], [6, 2, 7], [8, 8, 0]],
+					],
+				},
+			},
+		},
+		bass_bright: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2, 0], [2, 2, 12], [4, 2, 0], [6, 2, 12], [8, 2, 0], [10, 2, 12], [12, 2, 0], [14, 2, 7]],
+						[[0, 3, 0], [3, 3, 0], [6, 2, 7], [8, 3, 0], [11, 3, 0], [14, 2, 7]],
+						[[0, 2, 0], [2, 2, 0], [4, 2, 7], [6, 2, 0], [8, 2, 12], [10, 2, 0], [12, 2, 7], [14, 2, 5]],
+						[[0, 4, 0], [4, 2, 12], [6, 2, 0], [8, 4, 7], [12, 2, 12], [14, 2, 7]],
+					],
+				},
+			},
+		},
+		bass_intense: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2, 0], [2, 1, 0], [3, 1, 0], [4, 2, 0], [6, 2, 12], [8, 2, 0], [10, 1, 0], [11, 1, 0], [12, 2, 12], [14, 2, 7]],
+						[...Array(16).keys()].map((s) => [s, 1, [0, 0, 12, 0][s % 4]]),
+						[[0, 2, 0], [2, 2, 0], [4, 2, 12], [6, 2, 0], [8, 2, 0], [10, 2, 10], [12, 2, 12], [14, 2, 7]],
+						[[0, 3, 0], [3, 3, 0], [6, 2, 0], [8, 3, 0], [11, 3, 12], [14, 2, 10]],
+					],
+				},
+			},
+		},
+		drums_calm: {
+			role: 'drums',
+			meters: {
+				'4/4': {
+					items: [
+						kit({ k: [[0, 0.8], [10, 0.5]], s: [[8, 0.4]], h: [[2, 0.35], [6, 0.35], [10, 0.35], [14, 0.35]] }),
+						kit({ k: [[0, 0.8], [8, 0.6]], h: [[4, 0.3], [12, 0.3]] }),
+						kit({ k: [[0, 0.8]], s: [[4, 0.3], [12, 0.3]], h: [[2, 0.3], [6, 0.3], [10, 0.3], [14, 0.3]] }),
+					],
+				},
+			},
+		},
+		drums_bright: {
+			role: 'drums',
+			meters: {
+				'4/4': {
+					items: [
+						kit({ k: [[0, 1], [8, 1]], s: [[4, 0.9], [12, 0.9]], h: [0, 2, 4, 6, 8, 10, 12, 14].map((x) => [x, x % 4 ? 0.3 : 0.45]) }),
+						kit({ k: [[0, 1], [6, 0.7], [8, 1]], s: [[4, 0.9], [12, 0.9]], h: [0, 2, 4, 6, 8, 10, 12].map((x) => [x, 0.35]), o: [[14, 0.4]] }),
+						kit({ k: [[0, 1], [3, 0.7], [8, 1], [11, 0.7]], s: [[4, 0.9], [12, 0.9]], h: [0, 2, 4, 6, 8, 10, 12, 14].map((x) => [x, 0.35]) }),
+					],
+					fills: [[14, 1, 0.6], [15, 1, 0.8]],
+				},
+			},
+		},
+		drums_intense: {
+			role: 'drums',
+			meters: {
+				'4/4': {
+					items: [
+						kit({ k: [[0, 1], [4, 1], [8, 1], [12, 1]], s: [[4, 1], [12, 1]], h: [...Array(16).keys()].map((x) => [x, x % 2 ? 0.2 : 0.4]), o: [[14, 0.4]] }),
+						kit({ k: [[0, 1], [2, 0.8], [8, 1], [10, 0.8]], s: [[4, 1], [12, 1]], h: [...Array(16).keys()].map((x) => [x, x % 2 ? 0.2 : 0.4]) }),
+						kit({ k: [[0, 1], [10, 1]], s: [[8, 1]], h: [...Array(16).keys()].map((x) => [x, x % 2 ? 0.25 : 0.45]) }),
+					],
+					fills: [[12, 1, 0.5], [13, 1, 0.65], [14, 1, 0.8], [15, 1, 0.95]],
+				},
+			},
+		},
 	};
+	// { k キック, s スネア, h ハイハット, o オープンハイハット: [[ステップ, 強さ]] } → [[ステップ, キット番号, 強さ]]
+	function kit(d) {
+		const out = [];
+		['k', 's', 'h', 'o'].forEach((name, no) => { for (const [st, v] of d[name] || []) out.push([st, no, v]); });
+		return out;
+	}
 
 	// ------------------------------------------------------------ 場面スタイル
 	// palettes の値は楽器ID、または { instrument, env }。mix は役割ごとの volume・pan・reverbSend（省略は既定値）
@@ -195,18 +269,97 @@
 			levels: null,
 			bright: { progressions: ['I V vi IV', 'IV V I I', 'I IV V IV'], scales: ['major'], bpmAdd: 8, rangeUp: 3 },
 		},
+		// ---------------------------------------- 基本スタイル（前の雰囲気 calm / bright / intense を移したもの）
+		{
+			id: 'basic_calm', genre: 'basic', label: '基本：落ち着いた',
+			kind: 'loop', bpm: [86, 100], meters: ['4/4'], swing: 0,
+			scales: ['major'],
+			progressions: ['I vi IV V', 'I V vi IV', 'IV V I I', 'vi IV I V', 'I IV vi V'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_calm', range: [60, 79] },
+				{ role: 'chord', patterns: 'chord_calm', range: [48, 67] },
+				{ role: 'bass', patterns: 'bass_calm', range: [36, 52] },
+				{ role: 'drums', patterns: 'drums_calm' },
+			],
+			palettes: {
+				chip: {
+					melody: { instrument: 'bell', env: 'long' }, chord: { instrument: 'sine', env: 'normal' },
+					bass: { instrument: 'triangle', env: 'long' }, drums: 'kit_chip',
+				},
+				chip_bright: {
+					melody: { instrument: 'bell', env: 'long' }, chord: { instrument: 'triangle', env: 'normal' },
+					bass: { instrument: 'triangle', env: 'long' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.5 }, chord: { volume: 0.28, pan: -0.2 }, bass: { volume: 0.6 }, drums: { volume: 0.35, pan: 0.1 } },
+			levels: null,
+			bright: { progressions: ['I V vi IV', 'IV V I I', 'I IV V I', 'I vi IV V', 'IV I V I'], scales: ['major'], bpmAdd: 8, rangeUp: 3, palette: 'chip_bright' },
+		},
+		{
+			id: 'basic_bright', genre: 'basic', label: '基本：明るい',
+			kind: 'loop', bpm: [116, 160], meters: ['4/4'], swing: 0,
+			scales: ['major'],
+			progressions: ['I V vi IV', 'IV V I vi', 'I IV V V', 'vi IV V I', 'I vi IV V'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_bright', range: [60, 79] },
+				{ role: 'chord', patterns: 'chord_bright', range: [48, 67] },
+				{ role: 'bass', patterns: 'bass_bright', range: [36, 52] },
+				{ role: 'drums', patterns: 'drums_bright' },
+			],
+			palettes: {
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, chord: { instrument: 'pulse25', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+				chip_bright: {
+					melody: { instrument: 'pulse25', env: 'normal' }, chord: { instrument: 'square', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.4 }, chord: { volume: 0.25, pan: -0.25 }, bass: { volume: 0.7 }, drums: { volume: 0.55, pan: 0.1 } },
+			levels: null,
+			bright: { progressions: ['I V vi IV', 'IV V I vi', 'I IV V V', 'I IV I V', 'IV V iii vi'], scales: ['major'], bpmAdd: 8, rangeUp: 3, palette: 'chip_bright' },
+		},
+		{
+			id: 'basic_intense', genre: 'basic', label: '基本：激しい',
+			kind: 'loop', bpm: [150, 176], meters: ['4/4'], swing: 0,
+			scales: ['minor'],
+			progressions: ['i bVI bVII i', 'i iv bVII bVI', 'bVI bVII i i', 'i bVII bVI v', 'i bVI bIII bVII'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_intense', range: [60, 79] },
+				{ role: 'chord', patterns: 'chord_intense', range: [48, 67] },
+				{ role: 'bass', patterns: 'bass_intense', range: [36, 52] },
+				{ role: 'drums', patterns: 'drums_intense' },
+			],
+			palettes: {
+				chip: {
+					melody: { instrument: 'pulse25', env: 'normal' }, chord: { instrument: 'pulse12', env: 'short' },
+					bass: { instrument: 'saw', env: 'short' }, drums: 'kit_chip',
+				},
+				chip_bright: {
+					melody: { instrument: 'square', env: 'normal' }, chord: { instrument: 'pulse25', env: 'short' },
+					bass: { instrument: 'saw', env: 'short' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.4 }, chord: { volume: 0.22, pan: -0.25 }, bass: { volume: 0.5 }, drums: { volume: 0.65, pan: 0.1 } },
+			levels: null,
+			bright: { progressions: ['I V vi IV', 'I vi IV V', 'I IV V V', 'IV V I I', 'I V IV V'], scales: ['major'], bpmAdd: 8, rangeUp: 3, palette: 'chip_bright' },
+		},
 	];
 
-	// 役割ごとのミックスの既定値
+	// 役割ごとのミックスの既定値（送り量は spec_detail §11）
 	const ROLE_MIX = {
-		melody: { volume: 0.5, pan: 0, reverbSend: 0 },
-		counter: { volume: 0.32, pan: -0.25, reverbSend: 0 },
-		chord: { volume: 0.25, pan: 0.2, reverbSend: 0 },
-		arp: { volume: 0.18, pan: -0.3, reverbSend: 0 },
-		pad: { volume: 0.2, pan: 0, reverbSend: 0 },
-		bass: { volume: 0.55, pan: 0, reverbSend: 0 },
-		drums: { volume: 0.45, pan: 0.05, reverbSend: 0 },
-		perc: { volume: 0.3, pan: 0.3, reverbSend: 0 },
+		melody: { volume: 0.5, pan: 0, reverbSend: 0.3 },
+		counter: { volume: 0.32, pan: -0.25, reverbSend: 0.3 },
+		chord: { volume: 0.25, pan: 0.2, reverbSend: 0.4 },
+		arp: { volume: 0.18, pan: -0.3, reverbSend: 0.3 },
+		pad: { volume: 0.2, pan: 0, reverbSend: 0.4 },
+		bass: { volume: 0.55, pan: 0, reverbSend: 0.05 },
+		drums: { volume: 0.45, pan: 0.05, reverbSend: 0.1 },
+		perc: { volume: 0.3, pan: 0.3, reverbSend: 0.1 },
 	};
 	const ROLES = Object.keys(ROLE_MIX);
 	const FORMS = ['standard', 'through', 'short'];
@@ -249,7 +402,6 @@
 	}
 
 	return {
-		MOODS, PRESETS, BRIGHT, BRIGHT_BPM_ADD,
 		PATTERN_LIB, STYLES, ROLE_MIX, ROLES, FORMS, getStyle, getPattern, checkStyleDef,
 	};
 });

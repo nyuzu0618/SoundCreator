@@ -2,8 +2,7 @@
  * 確認用スクリプト（開発用。配布には入れない）  spec_detail §16
  *   node tools/check.js song <曲データ.json> [--out 出力.wav]     … 曲データを書き出して調べる（kind ごとの基準。introLoop の --out は _intro / _loop の2つ）
  *   node tools/check.js hurry <曲データ.json> [倍率] [--out 出力.wav] … 急げ版（テンポ×倍率、既定 1.25）を書き出して調べる
- *   node tools/check.js style <スタイルID> <シード> [--out 出力.wav] … スタイル＋シードで作って調べる
- *   node tools/check.js mood <雰囲気> <シード> [--out 出力.wav]       … 今の雰囲気（calm / bright / intense）で作って調べる
+ *   node tools/check.js style <スタイルID> <シード> [--out 出力.wav] … スタイル＋シードで作って調べる（16小節・調はシードで決まる）
  *   node tools/check.js wav <ファイル.wav> [--kind loop|jingle]   … WAV を直接調べる（既定は loop）
  *   node tools/check.js levels <a.wav> <b.wav> ...               … 強さレベル別：合計の最大音量
  *   node tools/check.js all                                      … 下の TARGETS をまとめて調べる
@@ -21,17 +20,9 @@ const JINGLE_END_MAX = 0.01;   // ジングルの最後のサンプルの上限
 const SLOW_RENDER_MS = 30000;  // 書き出し時間の目安
 
 // all で調べる対象
-const BASE_WAV = path.join(__dirname, '基準_02_01.wav');
 const TARGETS = [
-	{ type: 'style', id: 'title', seed: 101 },
-	{ type: 'style', id: 'game', seed: 101 },
-	{ type: 'style', id: 'result', seed: 101 },
-	{ type: 'style', id: 'title2', seed: 101 },
-	{ type: 'style', id: 'game_normal', seed: 101 },
-	{ type: 'style', id: 'game_hard', seed: 101 },
-	{ type: 'same', id: 'title', seed: 101, wav: BASE_WAV },  // 02_01 のファイル分割・02_02 の v2 化で音が変わっていないか
-	// 02_02：今の3つの雰囲気 × シード 101～103（曲データ v2）
-	...['calm', 'bright', 'intense'].flatMap((mood) => [101, 102, 103].map((seed) => ({ type: 'mood', mood, seed }))),
+	// 02_08：基本スタイル3つ × シード 101～103（前の雰囲気 calm / bright / intense を移したもの）
+	...['basic_calm', 'basic_bright', 'basic_intense'].flatMap((id) => [101, 102, 103].map((seed) => ({ type: 'style', id, seed }))),
 	{ type: 'test', file: './test_chords.js' },  // 02_03：音階と和音進行
 	// 02_04：拍子とスウィング（sec＝ループの長さの秒数。BPM120・8小節）
 	{ type: 'song', file: path.join(__dirname, 'samples', 'meter_3_4.json'), sec: 12 },
@@ -52,15 +43,9 @@ const TARGETS = [
 ];
 
 // ------------------------------------------------------------ 曲を作る
-function songFromMood(mood, seed) {
-	if (!E.MOODS[mood]) throw new Error('雰囲気が違います: ' + mood + '（' + Object.keys(E.MOODS).join(', ') + '）');
-	return E.generate({ mood, bpm: 120, key: 0, bars: 16, seed: Number(seed) });
-}
 function songFromStyle(id, seed) {
-	if (typeof E.generateStyle === 'function') return E.generateStyle(id, Number(seed));  // 新しいスタイル（02_ 以降）
-	const p = E.PRESETS.find((x) => x.id === id);
-	if (!p) throw new Error('スタイルIDが違います: ' + id + '（' + E.PRESETS.map((x) => x.id).join(', ') + '）');
-	return E.generate({ mood: p.mood, bpm: p.bpm, key: p.key, bars: p.bars, seed: Number(seed), name: p.label });
+	if (!E.getStyle(id)) throw new Error('スタイルIDが違います: ' + id + '（' + E.STYLES.map((x) => x.id).join(', ') + '）');
+	return E.generate({ style: id, seed: Number(seed), bars: 16 });
 }
 
 // 送り量を消して、役割ごとの既定の送り量（Engine.REVERB_SENDS）でリバーブをかける
@@ -73,7 +58,9 @@ function withRoleSends(song, wet) {
 
 // wet 0 なら、送り量があっても送り量 0 の曲と1サンプルも違わないか
 function checkReverbZero(name, song) {
-	const a = E.render(song), b = E.render(withRoleSends(song, 0));
+	const dry = JSON.parse(JSON.stringify(song));
+	for (const p of dry.parts) p.reverbSend = 0;
+	const a = E.render(dry), b = E.render(withRoleSends(song, 0));
 	const ok = Buffer.from(E.toWav(a.left, a.right)).equals(Buffer.from(E.toWav(b.left, b.right)));
 	console.log(`${ok ? 'OK' : 'NG'} ${name}: リバーブ 0 なら送り量 0 と同じ音`);
 	return ok;
@@ -219,17 +206,6 @@ function checkLevels(files) {
 	return ok;
 }
 
-// 同じ曲が基準の WAV と 1 サンプルも違わないか
-function checkSame(id, seed, wavFile) {
-	const name = `一致 ${id} シード${seed} = ${path.basename(wavFile)}`;
-	if (!fs.existsSync(wavFile)) { console.log(`NG ${name}: 基準の WAV がありません`); return false; }
-	const { audio } = renderSong(songFromStyle(id, seed));
-	const a = Buffer.from(E.toWav(audio.left, audio.right)), b = fs.readFileSync(wavFile);
-	const ok = a.equals(b);
-	console.log(`${ok ? 'OK' : 'NG'} ${name}` + (ok ? '' : `（${a.length} / ${b.length} バイト）`));
-	return ok;
-}
-
 function writeWav(file, a) {
 	fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
 	fs.writeFileSync(file, E.toWav(a.left, a.right));
@@ -252,14 +228,12 @@ function main(argv) {
 		return checkSong(path.basename(args[0]), song, out);
 	}
 	if (cmd === 'style') return checkSong(`${args[0]} シード${args[1]}`, songFromStyle(args[0], args[1]), out);
-	if (cmd === 'mood') return checkSong(`${args[0]} シード${args[1]}`, songFromMood(args[0], args[1]), out);
 	if (cmd === 'wav') return checkWav(args[0], kind);
 	if (cmd === 'levels') return checkLevels(args);
 	if (cmd === 'all') {
 		let ok = true;
 		for (const t of TARGETS) {
 			if (t.type === 'style') ok = checkSong(`${t.id} シード${t.seed}`, songFromStyle(t.id, t.seed)) && ok;
-			else if (t.type === 'mood') ok = checkSong(`${t.mood} シード${t.seed}`, songFromMood(t.mood, t.seed)) && ok;
 			else if (t.type === 'song') {
 				const song = JSON.parse(fs.readFileSync(t.file, 'utf8'));
 				ok = checkSong(path.basename(t.file), song) && ok;
@@ -270,7 +244,6 @@ function main(argv) {
 				ok = checkSong(`急げ版×${t.rate} ${path.basename(t.file)}`, song, null, t.rate) && ok;
 			}
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
-			else if (t.type === 'same') ok = checkSame(t.id, t.seed, t.wav) && ok;
 			else if (t.type === 'test') ok = require(t.file).run() && ok;
 			else if (t.type === 'reverb') {
 				const song = t.file ? JSON.parse(fs.readFileSync(t.file, 'utf8')) : E.generate({ style: t.style, seed: t.seed, key: 0, bars: t.bars });
@@ -293,4 +266,4 @@ if (require.main === module) {
 	process.exitCode = ok ? 0 : 1;
 }
 
-module.exports = { readWav, measure, check, checkSong, checkWav, checkLevels, checkSame, songFromStyle };
+module.exports = { readWav, measure, check, checkSong, checkWav, checkLevels, songFromStyle };

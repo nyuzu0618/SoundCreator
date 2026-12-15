@@ -324,16 +324,16 @@
 		normalizeSong, validateSong, stepsPerBar, stepSamples, totalSteps, lengthSamples, lengthSeconds, swingNote, render, renderHurry, toWav, HURRY_RATE,
 	};
 
-	// これまでの公開 API（HTML・コマンド版・確認ツールが使う名前）をそのまま残す
+	// 公開 API（HTML・コマンド版・確認ツールが使う名前）。古い雰囲気（MOODS・PRESETS）は 02_08 で外した
 	return {
 		Instruments, Composer, Styles, Sfx, Engine,
 		SR, WAVES, ENVS, DRUM_NAMES,
-		KEY_NAMES: Composer.KEY_NAMES, TRACK_NAMES: Composer.TRACK_NAMES, KINDS: Composer.KINDS, RANGES: Composer.RANGES,
-		MOODS: Styles.MOODS, PRESETS: Styles.PRESETS, SE_WAVES: Sfx.WAVES, SE_PRESETS: Sfx.PRESETS,
-		MAJOR: Composer.MAJOR, MINOR: Composer.MINOR, BRIGHT_BPM_ADD: Styles.BRIGHT_BPM_ADD,
-		noteName: Composer.noteName, midiToFreq, totalSteps, lengthSamples, lengthSeconds, melodyBase: Composer.melodyBase,
+		KEY_NAMES: Composer.KEY_NAMES, TRACK_NAMES: Composer.TRACK_NAMES, RANGES: Composer.RANGES,
+		STYLES: Styles.STYLES, getStyle: Styles.getStyle, SCALES: Composer.SCALES, SCALE_NAMES: Composer.SCALE_NAMES,
+		SE_WAVES: Sfx.WAVES, SE_PRESETS: Sfx.PRESETS,
+		noteName: Composer.noteName, midiToFreq, totalSteps, lengthSamples, lengthSeconds,
 		makeRng, render, renderHurry, renderTone, toWav,
 		normalizeSong, validateSong, stepsPerBar, METERS, meterInfo: Composer.meterInfo, swingNote, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS,
-		generate: Composer.generate, regeneratePart: Composer.regeneratePart, renderSe: Sfx.render,
+		generate: Composer.generate, generateStyle: Composer.generateStyle, regeneratePart: Composer.regeneratePart, renderSe: Sfx.render,
 	};
 });
