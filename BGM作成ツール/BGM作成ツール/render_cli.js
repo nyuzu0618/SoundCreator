@@ -12,7 +12,13 @@
  *       slash heartbeat footstep creak wind chain。all で全種類。シードは 101 / 101-103 / 101,105 の形（複数ならシードごとのフォルダに）
  *       重要度は small / medium / large / huge / -（- か省略で種類ごとの既定）。変化版の数は 1〜8（既定 1。複数なら se_<名前>_1〜）
  *       --json を付けると効果音データ（.json）も同じフォルダに書き出す
+ *       重要度 huge（特大）の効果音は、スロー版 se_<名前>_slow.wav も書き出す（--slow <倍率> で速さ。0.5〜0.8、既定 0.6。se-set も同じ）
  *       例）node render_cli.js se all 101-103 ..\..\試聴\03_効果音\おまかせ
+ *   node render_cli.js se-set <セット|all> <シード> <WAVの保存先フォルダ> [--json]
+ *       セット生成（sfx.js の generateSet）。セットは hit（打撃） damage（被弾） spell（呪文） defeat（撃破）。all で4つ全部
+ *       ファイル名は se_<セット>_<中身>.wav。セットごとに続けて聞ける 通し_<セット>.wav（間に 0.5 秒の無音）も書き出す
+ *       シードの書き方は se と同じ（複数ならシードごとのフォルダに）
+ *       例）node render_cli.js se-set all 101-103 ..\..\試聴\03_効果音\セット
  *   node render_cli.js se-legacy <WAVの保存先フォルダ>  … 今の画面の古い効果音9つを書き出す
  * 書き出した音の長さ・最大音量・ループのつなぎ目の段差を表示する。
  */
@@ -77,16 +83,7 @@ else if (cmd === 'render' || cmd === 'hurry') {
 		writeWav(out, r);
 	}
 }
-else if (cmd === 'se') {
-	const jsonAt = args.indexOf('--json');
-	const withJson = jsonAt >= 0;
-	if (withJson) args.splice(jsonAt, 1);
-	const [kindArg, seedArg, wavDir, impArg, countArg] = args;
-	if (!kindArg || !seedArg || !wavDir) throw new Error('使い方：se <種類|all> <シード> <WAVの保存先フォルダ> [重要度] [変化版の数] [--json]');
-	const kinds = kindArg === 'all' ? Object.keys(Sfx.KINDS) : kindArg.split(',');
-	for (const k of kinds) if (!Sfx.KINDS[k]) throw new Error('効果音の種類がちがいます：' + k + '（' + Object.keys(Sfx.KINDS).join(', ') + '）');
-	const importance = impArg && impArg !== '-' ? impArg : undefined;
-	if (importance && !Sfx.IMPORTANCES.includes(importance)) throw new Error('重要度がちがいます：' + importance + '（' + Sfx.IMPORTANCES.join(' / ') + '）');
+function parseSeeds(seedArg) {
 	const seeds = [];
 	for (const part of String(seedArg).split(',')) {
 		const m = part.match(/^(\d+)-(\d+)$/);
@@ -94,18 +91,68 @@ else if (cmd === 'se') {
 		else if (/^\d+$/.test(part)) seeds.push(Number(part));
 		else throw new Error('シードの書き方がちがいます：' + part);
 	}
+	return seeds;
+}
+
+function peakOf(a) {
+	let peak = 0;
+	for (let i = 0; i < a.left.length; i++) peak = Math.max(peak, Math.abs(a.left[i]));
+	return peak;
+}
+
+const jsonAt = args.indexOf('--json');
+const withJson = jsonAt >= 0;
+if (withJson) args.splice(jsonAt, 1);
+const slowAt = args.indexOf('--slow');
+const slowRate = slowAt >= 0 ? Number(args.splice(slowAt, 2)[1]) : undefined;
+if (slowRate !== undefined && !(slowRate >= Sfx.SLOW_RATE.min && slowRate <= Sfx.SLOW_RATE.max)) throw new Error(`スロー版の倍率は ${Sfx.SLOW_RATE.min}〜${Sfx.SLOW_RATE.max}`);
+
+// 効果音を書き出す（特大ならスロー版も）。書き出した音（スロー版でないもの）を返す
+function writeSfx(dir, d, seed) {
+	let main = null;
+	for (const f of Sfx.exportFiles(d, slowRate)) {
+		const a = f.render();
+		if (!f.slow) main = a;
+		writeWav(path.join(dir, f.file), a);
+		console.log(`シード${seed} ${f.file}: ${(a.left.length / E.SR * 1000).toFixed(0)}ms（直前の間 ${d.preGap}ms）  重要度 ${d.importance}  層 ${d.layers.length}  最大音量 ${peakOf(a).toFixed(3)}`);
+	}
+	if (withJson) fs.writeFileSync(path.join(dir, d.name + '.json'), JSON.stringify(d, null, 1));
+	return main;
+}
+
+if (cmd === 'se') {
+	const [kindArg, seedArg, wavDir, impArg, countArg] = args;
+	if (!kindArg || !seedArg || !wavDir) throw new Error('使い方：se <種類|all> <シード> <WAVの保存先フォルダ> [重要度] [変化版の数] [--json]');
+	const kinds = kindArg === 'all' ? Object.keys(Sfx.KINDS) : kindArg.split(',');
+	for (const k of kinds) if (!Sfx.KINDS[k]) throw new Error('効果音の種類がちがいます：' + k + '（' + Object.keys(Sfx.KINDS).join(', ') + '）');
+	const importance = impArg && impArg !== '-' ? impArg : undefined;
+	if (importance && !Sfx.IMPORTANCES.includes(importance)) throw new Error('重要度がちがいます：' + importance + '（' + Sfx.IMPORTANCES.join(' / ') + '）');
+	const seeds = parseSeeds(seedArg);
 	const count = countArg === undefined ? 1 : Number(countArg);
 	for (const seed of seeds) {
 		const dir = seeds.length > 1 ? path.join(wavDir, String(seed)) : wavDir;
 		for (const k of kinds) {
-			for (const d of Sfx.variations(Sfx.generate(k, seed, importance), count)) {
-				const a = Sfx.render(d);
-				writeWav(path.join(dir, d.name + '.wav'), a);
-				if (withJson) fs.writeFileSync(path.join(dir, d.name + '.json'), JSON.stringify(d, null, 1));
-				let peak = 0;
-				for (let i = 0; i < a.left.length; i++) peak = Math.max(peak, Math.abs(a.left[i]));
-				console.log(`シード${seed} ${d.name}: ${(a.left.length / E.SR * 1000).toFixed(0)}ms（直前の間 ${d.preGap}ms）  重要度 ${d.importance}  層 ${d.layers.length}  最大音量 ${peak.toFixed(3)}`);
-			}
+			for (const d of Sfx.variations(Sfx.generate(k, seed, importance), count)) writeSfx(dir, d, seed);
+		}
+	}
+}
+else if (cmd === 'se-set') {
+	const [setArg, seedArg, wavDir] = args;
+	if (!setArg || !seedArg || !wavDir) throw new Error('使い方：se-set <セット|all> <シード> <WAVの保存先フォルダ> [--json]');
+	const sets = setArg === 'all' ? Object.keys(Sfx.SETS) : setArg.split(',');
+	for (const id of sets) if (!Sfx.SETS[id]) throw new Error('セットがちがいます：' + id + '（' + Object.keys(Sfx.SETS).join(', ') + '）');
+	const seeds = parseSeeds(seedArg);
+	const gap = Math.round(E.SR * 0.5);  // 通しの WAV の間の無音
+	for (const seed of seeds) {
+		const dir = seeds.length > 1 ? path.join(wavDir, String(seed)) : wavDir;
+		for (const id of sets) {
+			const parts = [];
+			for (const d of Sfx.generateSet(id, seed)) parts.push(writeSfx(dir, d, seed).left);
+			const all = new Float32Array(parts.reduce((s, p) => s + p.length, 0) + gap * (parts.length - 1));
+			let pos = 0;
+			parts.forEach((p, i) => { all.set(p, pos); pos += p.length + (i < parts.length - 1 ? gap : 0); });
+			writeWav(path.join(dir, `通し_${id}.wav`), { left: all, right: all });
+			console.log(`シード${seed} 通し_${id}: ${(all.length / E.SR).toFixed(2)}秒（${parts.length}つ・間 0.5 秒）`);
 		}
 	}
 }

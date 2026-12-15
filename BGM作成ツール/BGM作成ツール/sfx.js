@@ -281,6 +281,59 @@
 		return { left: out, right: out, sampleRate: SR };
 	}
 
+	// ------------------------------------------------------------ スロー版  spec_detail §13
+	// 音の部分を rate 倍の速さで鳴らし（高さも下がる）、長めの余韻（暗めのやまびこの重なり）を足す。
+	// 直前の間はそのままの長さ。最大音量は効果音の peak にそろえ、最後は無音へ向かわせる
+	const SLOW_RATE = { min: 0.5, max: 0.8, def: 0.6 };
+	const SLOW_TAIL_MS = 1500;                // 足す余韻の長さ
+	const SLOW_COMBS = [97, 131, 173, 211];  // 余韻のやまびこの遅れ（ms）
+	const SLOW_FEEDBACK = 0.55, SLOW_WET = 0.4, SLOW_DAMP = 0.35;
+	function renderSlow(data, rate) {
+		const d = normalize(data);
+		const k = clamp(num(rate, SLOW_RATE.def), SLOW_RATE.min, SLOW_RATE.max);
+		const src = render(d).left;
+		const pre = ms2s(d.preGap);
+		const body = src.subarray(pre);
+		// 遅く読む（線形補間）
+		const slowN = Math.max(1, Math.floor((body.length - 1) / k) + 1);
+		const N = slowN + ms2s(SLOW_TAIL_MS);
+		const dry = new Float32Array(N);
+		for (let i = 0; i < slowN; i++) {
+			const x = i * k, j = Math.floor(x), t = x - j;
+			dry[i] = body[j] * (1 - t) + (j + 1 < body.length ? body[j + 1] : 0) * t;
+		}
+		// 余韻：高い音を少し削りながらくり返すやまびこを並べる
+		const mix = new Float32Array(N);
+		for (const ms of SLOW_COMBS) {
+			const D = ms2s(ms), buf = new Float32Array(D);
+			let lp = 0;
+			for (let i = 0; i < N; i++) {
+				const y = buf[i % D];
+				lp += (1 - SLOW_DAMP) * (y - lp);
+				buf[i % D] = dry[i] + lp * SLOW_FEEDBACK;
+				mix[i] += y * SLOW_WET / SLOW_COMBS.length;
+			}
+		}
+		for (let i = 0; i < N; i++) mix[i] += dry[i];
+		// 余韻の後ろ半分で無音へ（曲線で小さく）
+		const fadeS = Math.floor((N - slowN) / 2);
+		for (let i = 0; i < fadeS; i++) { const g = 1 - (i + 1) / fadeS; mix[N - fadeS + i] *= g * g; }
+		let mx = 0;
+		for (let i = 0; i < N; i++) mx = Math.max(mx, Math.abs(mix[i]));
+		const g = mx > 0 ? d.peak / mx : 0;
+		const out = new Float32Array(pre + N);
+		for (let i = 0; i < N; i++) out[pre + i] = mix[i] * g;
+		return { left: out, right: out, sampleRate: SR };
+	}
+
+	// 書き出すファイルの一覧：[{ file, slow, render() }]。重要度「特大」は <名前>_slow.wav（スロー版）も。CLI・画面で同じものを使う
+	function exportFiles(data, rate) {
+		const d = normalize(data);
+		const list = [{ file: d.name + '.wav', slow: false, render: () => render(d) }];
+		if (IMPORTANCE[d.importance].slow) list.push({ file: d.name + '_slow.wav', slow: true, render: () => renderSlow(d, rate) });
+		return list;
+	}
+
 	// ------------------------------------------------------------ おまかせ生成  spec_detail §13
 	// 種類ごとに、シードからその種類らしい層を作る。考え方は sfxr を参考にした（コードは別に書いた）。
 	// 作り方：① 重要度の範囲から長さ T・層の数・直前の間・余韻を決める → ② 種類の作り方（build）で中心の層を T に合わせて作る
@@ -399,18 +452,254 @@
 		if (up.notes) up.notes = up.notes.map(([f, ms]) => [f * 2, ms]); else up.freq = (up.freq || 440) * 2;
 		fillers.push(up, { wave: 'noise', freq: r.f(2000, 6000), sustain: 0.02 * T, decay: 0.15 * T, hpf: 1500, volume: 0.3 });
 		while (layers.length < nLayers) layers.push(fillers.shift());
-		// 余韻：消える長さを足す。大・特大はやまびこも
+		return finish('se_' + kind, seed, imp, layers, T, r);
+	}
+
+	// 仕上げ：1つ目の層に余韻（消える長さ。大・特大はやまびこも）を足し、直前の間を決め、長さを T にそろえる
+	function finish(name, seed, imp, layers, T, r, echo) {
+		const I = IMPORTANCE[imp], main = layers[0];
 		const tail = I.tail[0] + (I.tail[1] - I.tail[0]) * r.f(0, 1);
 		if (tail > 0 && main.type !== 'seq') main.decay = (main.decay || 0) + tail;
-		if (tail > 0 && (imp === 'large' || imp === 'huge')) { main.echoDelay = clamp(tail / 3, 40, 250); main.echoAmount = r.f(0.15, 0.3); }
+		if (tail > 0 && echo !== false && (imp === 'large' || imp === 'huge')) { main.echoDelay = clamp(tail / 3, 40, 250); main.echoAmount = r.f(0.15, 0.3); }
 		const data = {
-			version: 1, name: 'se_' + kind, seed, importance: imp,
+			version: 1, name, seed, importance: imp,
 			preGap: Math.round(I.preGap[0] + (I.preGap[1] - I.preGap[0]) * r.f(0, 1)),
 			layers,
 		};
 		fitLength(data, T);
 		data.layers = tidy(data.layers);
 		return data;
+	}
+
+	// ------------------------------------------------------------ セット生成（対になる音）  spec_detail §13
+	// 同じシードから、対になる音をまとめて作る。対になる音は音量だけでなく素材（音のもと・高さ・フィルター・層）から変える。
+	// material(r)：セットで共通の素材（同じシードなら同じ）。items：中身。build(r, T, m) は層の配列（1つ目が余韻を足す中心の層）
+	// echo: false の中身は、やまびこを足さない（RMS が下がりすぎないように）
+	const SETS = {
+		hit: {
+			label: '打撃',
+			material: (r) => ({ knock: r.f(110, 180), noise: r.f(600, 1400), lpf: r.f(2500, 5000), wave: r.pick(['square', 'triangle']), metal: r.f(1800, 3200), jump: r.pick([1.5, 2]) }),
+			items: [
+				{ id: 'normal', label: '通常攻撃', importance: 'medium', build: (r, T, m) => [
+					{ wave: 'noise', freq: m.noise, punch: 0.9, sustain: 0.05 * T, decay: 0.6 * T, lpf: m.lpf },
+					{ wave: m.wave, duty: 0.5, freq: m.knock * 2, slide: oct(-1.5, T), punch: 0.8, sustain: 0.1 * T, decay: 0.7 * T, lpf: 2500, volume: 0.45 }] },
+				// 会心：高い金属音＋上へ跳ねる音を足す
+				{ id: 'critical', label: '会心', importance: 'large', echo: false, build: (r, T, m) => [
+					{ wave: 'noise', freq: m.noise * 1.5, punch: 0.4, sustain: 0.1 * T, decay: 0.35 * T, lpf: m.lpf * 1.6 },
+					{ wave: 'metal', freq: m.metal, punch: 0.3, sustain: 0.15 * T, decay: 0.5 * T, volume: 0.7 },
+					{ wave: 'square', duty: 0.25, freq: m.knock * 4, jumpAmount: m.jump, jumpTime: 0.06 * T, slide: oct(0.3, T), sustain: 0.3 * T, decay: 0.3 * T, volume: 0.6 }] },
+				// ミス：短い空振りのノイズ（低い音を削る周波数が上がっていく）
+				{ id: 'miss', label: 'ミス', importance: 'small', build: (r, T) => [
+					{ wave: 'noise', freq: r.f(3000, 6000), attack: 0.35 * T, sustain: 0.1 * T, decay: 0.55 * T, hpf: r.f(800, 1500), hpfSweep: oct(1.5, T), lpf: r.f(5000, 8000) }] },
+			],
+		},
+		damage: {
+			label: '被弾',
+			material: (r) => ({ noise: r.f(1500, 3000), hi: r.f(700, 1100), lo: r.f(110, 170), wave: r.pick(['square', 'saw']) }),
+			items: [
+				// 敵へのダメージ：明るく鋭い（高いノイズ＋高い音）
+				{ id: 'enemy', label: '敵へのダメージ', importance: 'medium', build: (r, T, m) => [
+					{ wave: 'noise', freq: m.noise, punch: 0.8, sustain: 0.05 * T, decay: 0.5 * T, hpf: r.f(1200, 2000), lpf: 10000 },
+					{ wave: 'square', duty: 0.25, freq: m.hi, slide: oct(-1, T), punch: 0.5, sustain: 0.1 * T, decay: 0.6 * T, volume: 0.6 }] },
+				// 味方の被弾：低く鈍い（低い音＋高い音を削ったノイズ）
+				{ id: 'ally', label: '味方の被弾', importance: 'medium', build: (r, T, m) => [
+					{ wave: m.wave, duty: 0.5, freq: m.lo, slide: oct(-0.8, T), punch: 0.8, sustain: 0.1 * T, decay: 0.8 * T, lpf: r.f(600, 1000), volume: 0.7 },
+					{ wave: 'noise', freq: r.f(300, 600), punch: 0.5, sustain: 0.05 * T, decay: 0.5 * T, lpf: r.f(500, 900), volume: 0.7 }] },
+				// 痛恨：味方の被弾より低く、強い低音
+				{ id: 'heavy', label: '痛恨', importance: 'large', echo: false, build: (r, T, m) => [
+					{ wave: m.wave, duty: 0.5, freq: m.lo * 0.8, slide: oct(-1, T), punch: 0.5, sustain: 0.2 * T, decay: 0.8 * T, lpf: r.f(700, 1100) },
+					{ wave: 'sine', freq: r.f(40, 60), slide: oct(-0.5, T), punch: 0.4, sustain: 0.45 * T, decay: 0.55 * T, volume: 1 },
+					{ wave: 'noise', freq: r.f(400, 800), punch: 0.9, sustain: 0.05 * T, decay: 0.35 * T, lpf: r.f(800, 1500), volume: 0.8 }] },
+			],
+		},
+		spell: {
+			label: '呪文',
+			material: (r) => ({ cast: r.f(350, 550), wave: r.pick(['square', 'sine']), root: r.f(500, 800) }),
+			items: [
+				// 詠唱：どの呪文も同じ短い上昇音（素材だけで作る）
+				{ id: 'cast', label: '詠唱', importance: 'medium', build: (r, T, m) => [
+					{ wave: 'triangle', freq: m.cast, slide: oct(1.2, T), vibDepth: 0.3, vibSpeed: 10, punch: 1, sustain: 0.1 * T, decay: 0.9 * T },
+					{ wave: m.wave, duty: 0.35, freq: m.cast * 2, slide: oct(1.2, T), punch: 1, sustain: 0.1 * T, decay: 0.9 * T, volume: 0.25, delay: 0.05 * T }] },
+				// 炎：低いノイズのゆらぎ
+				{ id: 'fire', label: '炎', importance: 'large', build: (r, T) => [
+					{ wave: 'noise', freq: r.f(250, 500), vibDepth: r.f(3, 6), vibSpeed: r.f(8, 15), attack: 0.1 * T, sustain: 0.5 * T, decay: 0.4 * T, lpf: r.f(1200, 2000), lpfReso: 0.4, lpfSweep: oct(-0.5, T) },
+					{ wave: 'sine', freq: r.f(50, 80), vibDepth: 2, vibSpeed: r.f(5, 9), attack: 0.1 * T, sustain: 0.4 * T, decay: 0.5 * T, volume: 0.6 },
+					{ wave: 'noise', freq: r.f(3000, 6000), vibDepth: 8, vibSpeed: r.f(20, 30), sustain: 0.4 * T, decay: 0.3 * T, hpf: 3000, volume: 0.25 }] },
+				// 氷：高いベル＋きらめき（高い音の並び）
+				{ id: 'ice', label: '氷', importance: 'large', build: (r, T, m) => {
+					const ratios = [4, 5, 6, 4.5, 5.33, 6.75];
+					const notes = [];
+					for (let k = 0; k < 6; k++) notes.push([m.root * r.pick(ratios), 0.09 * T]);
+					return [
+						{ wave: 'sine', freq: m.root * 3, punch: 0.5, sustain: 0.05 * T, decay: 0.9 * T },
+						{ type: 'seq', wave: 'triangle', notes, delay: 0.05 * T, volume: 0.5 },
+						{ wave: 'metal', freq: m.root * 4, punch: 0.3, sustain: 0.02 * T, decay: 0.5 * T, volume: 0.3 }];
+				} },
+				// 雷：ノイズの打撃＋低音＋低いゴロゴロ
+				{ id: 'thunder', label: '雷', importance: 'large', build: (r, T) => [
+					{ wave: 'noise', freq: r.f(2000, 4000), punch: 1, sustain: 0.03 * T, decay: 0.6 * T, lpf: r.f(6000, 10000), lpfSweep: oct(-2, T) },
+					{ wave: 'sine', freq: r.f(40, 55), slide: oct(-0.4, T), punch: 0.7, sustain: 0.2 * T, decay: 0.8 * T, volume: 1 },
+					{ wave: 'noise', freq: r.f(150, 400), delay: 0.05 * T, sustain: 0.3 * T, decay: 0.6 * T, lpf: 600, bits: 6, volume: 0.6 }] },
+				// 風：動くフィルターのノイズ
+				{ id: 'wind', label: '風', importance: 'large', build: (r, T) => [
+					{ wave: 'noise', freq: r.f(1500, 3000), attack: 0.3 * T, sustain: 0.3 * T, decay: 0.4 * T, lpf: r.f(500, 900), lpfReso: 0.75, lpfSweep: oct(r.f(1.5, 2.5), T) },
+					{ wave: 'noise', freq: r.f(4000, 8000), attack: 0.4 * T, sustain: 0.2 * T, decay: 0.4 * T, hpf: r.f(2000, 3500), hpfSweep: oct(-1, T), volume: 0.35 }] },
+				// 回復：上昇アルペジオ＋ベル
+				{ id: 'heal', label: '回復', importance: 'large', echo: false, build: (r, T, m) => {
+					const steps = [1, 1.26, 1.5, 2, 2.52, 3];
+					return [
+						{ type: 'seq', wave: 'triangle', notes: steps.map((k) => [m.root * k, 0.1 * T]) },
+						{ wave: 'sine', freq: m.root * 4, delay: 0.5 * T, punch: 0.4, sustain: 0.05 * T, decay: 0.6 * T, volume: 0.6 }];
+				} },
+				// 補助：明るい短い上昇音（3回くり返す）
+				{ id: 'buff', label: '補助', importance: 'large', len: [0.05, 0.3], build: (r, T, m) => [
+					{ wave: 'square', duty: 0.25, freq: m.root * 0.8, slide: oct(1.5, T / 3), repeat: T / 3, sustain: 0.6 * T, decay: 0.4 * T },
+					{ wave: 'triangle', freq: m.root * 1.6, slide: oct(1.5, T / 3), repeat: T / 3, sustain: 0.6 * T, decay: 0.4 * T, volume: 0.4 }] },
+				// 失敗：しぼむ短い下降音
+				{ id: 'fail', label: '失敗', importance: 'small', build: (r, T, m) => [
+					{ wave: 'triangle', freq: m.cast * 0.7, slide: oct(-1.5, T), punch: 0.8, sustain: 0.15 * T, decay: 0.85 * T, lpf: 1500 }] },
+			],
+		},
+		defeat: {
+			label: '撃破',
+			material: (r) => ({ noise: r.f(500, 1200), tone: r.f(300, 500), lpf: r.f(3000, 6000) }),
+			items: [
+				{ id: 'enemy', label: '雑魚の撃破', importance: 'medium', build: (r, T, m) => [
+					{ wave: 'noise', freq: m.noise, punch: 0.9, sustain: 0.1 * T, decay: 0.8 * T, lpf: m.lpf, lpfSweep: oct(-1, T) },
+					{ wave: 'square', duty: 0.5, freq: m.tone, slide: oct(-2, T), sustain: 0.2 * T, decay: 0.6 * T, volume: 0.5 }] },
+				// ボス撃破：直前の間（重要度の既定）、強い打撃、強い低音、長い余韻
+				{ id: 'boss', label: 'ボス撃破', importance: 'huge', build: (r, T, m) => [
+					{ wave: 'noise', freq: m.noise * 0.7, punch: 1, sustain: 0.1 * T, decay: 0.9 * T, lpf: m.lpf, lpfSweep: oct(-1.5, T) },
+					{ wave: 'sine', freq: r.f(38, 50), slide: oct(-0.6, T), punch: 0.8, sustain: 0.25 * T, decay: 0.75 * T, volume: 1 },
+					{ wave: 'metal', freq: r.f(300, 600), punch: 0.6, sustain: 0.05 * T, decay: 0.8 * T, volume: 0.5 }] },
+			],
+		},
+	};
+
+	// setId：SETS のセット。中身の効果音データの配列を返す（名前は se_<セット>_<中身>）。同じセット・シードなら同じデータ
+	function generateSet(setId, seed) {
+		const S = SETS[setId];
+		if (!S) throw new Error('セットがちがいます：' + setId + '（' + Object.keys(SETS).join(', ') + '）');
+		seed = Math.floor(num(seed, 1)) >>> 0;
+		const m = S.material(makeR(hash(seed, 'sfx-set', setId)));
+		return S.items.map((it) => {
+			const I = IMPORTANCE[it.importance];
+			const r = makeR(hash(seed, 'sfx-set', setId, it.id));
+			const [a, b] = it.len || [0.15, 0.85];
+			const T = I.length[0] + (I.length[1] - I.length[0]) * r.f(a, b);
+			return finish(`se_${setId}_${it.id}`, seed, it.importance, it.build(r, T, m), T, r, it.echo);
+		});
+	}
+
+	// ------------------------------------------------------------ プリセット（ジャンル別）  spec_detail §13
+	// PRESET_GROUPS：[{ id, genre, label, items: [{ id, label, data }] }]。data は効果音データ（name は se_<…>）。
+	// 同じシードから作るので、毎回同じデータ。名前にゲームの固有名（呪文・モンスターなど）は使わない
+	const PRESET_SEED = 101;
+	const PRESET_GROUPS = [];
+
+	// 層を作る関数から効果音データを作る（長さは重要度の範囲。len で範囲のどのあたりかを 0〜1 で）
+	function makePreset(name, imp, tag, build, opts) {
+		opts = opts || {};
+		const I = IMPORTANCE[imp];
+		const r = makeR(hash(PRESET_SEED, 'sfx-preset', tag));
+		const [a, b] = opts.len || [0.15, 0.85];
+		const T = I.length[0] + (I.length[1] - I.length[0]) * r.f(a, b);
+		const d = finish(name, PRESET_SEED, imp, build(r, T), T, r, opts.echo);
+		if (opts.peak !== undefined) d.peak = opts.peak;
+		return d;
+	}
+	// セット生成の中身を、名前を変えてプリセットにする
+	function fromSet(setId, itemId, name) {
+		const d = generateSet(setId, PRESET_SEED).find((x) => x.name === `se_${setId}_${itemId}`);
+		return Object.assign({}, d, { name });
+	}
+	function addGroup(id, genre, label, items) {
+		PRESET_GROUPS.push({ id, genre, label, items: items.map(([itemId, itemLabel, data]) => ({ id: itemId, label: itemLabel, data })) });
+	}
+
+	// 王道RPG：戦闘（打撃・被弾・撃破のセット＋回避・斬撃）
+	addGroup('rpg_battle', '王道RPG', '戦闘', [
+		['attack', '通常攻撃', fromSet('hit', 'normal', 'se_rpg_attack')],
+		['critical', '会心', fromSet('hit', 'critical', 'se_rpg_critical')],
+		['heavy', '痛恨', fromSet('damage', 'heavy', 'se_rpg_heavy')],
+		['miss', 'ミス', fromSet('hit', 'miss', 'se_rpg_miss')],
+		['damage_enemy', '敵へのダメージ', fromSet('damage', 'enemy', 'se_rpg_damage_enemy')],
+		['damage', '被弾', fromSet('damage', 'ally', 'se_rpg_damage')],
+		['dodge', '回避', makePreset('se_rpg_dodge', 'medium', 'dodge', (r, T) => [
+			{ wave: 'noise', freq: r.f(3000, 6000), attack: 0.3 * T, sustain: 0.15 * T, decay: 0.55 * T, hpf: r.f(1000, 1800), hpfSweep: oct(1.2, T), lpf: r.f(6000, 9000) },
+			{ wave: 'triangle', freq: r.f(500, 800), slide: oct(1.5, T), sustain: 0.2 * T, decay: 0.6 * T, volume: 0.35 }])],
+		// 斬撃：ノイズ＋低い音を削るフィルターを動かす（おまかせ生成の斬撃と同じ作り）
+		['slash', '斬撃', Object.assign(generate('slash', PRESET_SEED), { name: 'se_rpg_slash' })],
+		['defeat', '雑魚撃破', fromSet('defeat', 'enemy', 'se_rpg_defeat')],
+		['defeat_boss', 'ボス撃破', fromSet('defeat', 'boss', 'se_rpg_defeat_boss')],
+	]);
+	// 王道RPG：呪文（呪文セット。詠唱はどの効果でも同じ音）
+	addGroup('rpg_spell', '王道RPG', '呪文', [['cast', '詠唱'], ['fire', '炎'], ['ice', '氷'], ['thunder', '雷'], ['wind', '風'], ['heal', '回復'], ['buff', '補助'], ['fail', '失敗']]
+		.map(([id, label]) => [id, label, fromSet('spell', id, 'se_rpg_spell_' + id)]));
+	// 王道RPG：移動（短い音の並び＋ノイズ。エンカウントは上下に揺れる音）
+	addGroup('rpg_move', '王道RPG', '移動', [
+		['door', '扉', makePreset('se_rpg_door', 'medium', 'door', (r, T) => {
+			const f = r.f(150, 250);
+			return [
+				{ wave: 'noise', freq: r.f(300, 600), punch: 0.7, sustain: 0.05 * T, decay: 0.5 * T, lpf: r.f(800, 1400) },
+				{ type: 'seq', wave: 'square', duty: 0.5, notes: [[f, 0.4 * T], [f * 0.84, 0.6 * T]], lpf: 1200, volume: 0.5 }];
+		})],
+		['chest', '宝箱', makePreset('se_rpg_chest', 'medium', 'chest', (r, T) => {
+			const f = r.f(500, 700);
+			return [
+				{ type: 'seq', wave: 'square', duty: 0.25, notes: [[f, 0.3 * T], [f * 1.26, 0.3 * T], [f * 1.5, 0.4 * T]] },
+				{ wave: 'noise', freq: r.f(1000, 2000), punch: 0.6, sustain: 0.05 * T, decay: 0.4 * T, lpf: 3000, volume: 0.5 }];
+		})],
+		['stairs', '階段', makePreset('se_rpg_stairs', 'small', 'stairs', (r, T) => {
+			const f = r.f(500, 800);
+			return [{ type: 'seq', wave: 'triangle', notes: [1, 0.89, 0.79, 0.7].map((k) => [f * k, 0.25 * T]) }];
+		}, { len: [0.6, 0.95] })],
+		['warp', 'ワープ', makePreset('se_rpg_warp', 'large', 'warp', (r, T) => {
+			const f = r.f(300, 500);
+			return [
+				{ wave: 'square', duty: 0.3, freq: f, slide: oct(2, T / 4), repeat: T / 4, vibDepth: 0.5, vibSpeed: 12, sustain: 0.6 * T, decay: 0.4 * T },
+				{ wave: 'triangle', freq: f * 1.5, slide: oct(2, T / 4), repeat: T / 4, delay: T / 8, sustain: 0.6 * T, decay: 0.4 * T, volume: 0.5 },
+				{ wave: 'noise', freq: 4000, hpf: 2000, hpfSweep: oct(1, T), attack: 0.3 * T, sustain: 0.3 * T, decay: 0.4 * T, volume: 0.25 }];
+		})],
+		['escape', '逃走', makePreset('se_rpg_escape', 'medium', 'escape', (r, T) => {
+			const f = r.f(700, 1000);
+			return [
+				{ type: 'seq', wave: 'square', duty: 0.25, notes: [1, 0.84, 0.71, 0.6].map((k) => [f * k, 0.25 * T]) },
+				{ wave: 'noise', freq: r.f(2000, 4000), hpf: 1500, hpfSweep: oct(1, T), attack: 0.2 * T, sustain: 0.2 * T, decay: 0.6 * T, volume: 0.4 }];
+		})],
+		['encounter', 'エンカウント', makePreset('se_rpg_encounter', 'large', 'encounter', (r, T) => {
+			const f = r.f(300, 500), depth = r.f(5, 8), speed = r.f(10, 16);
+			return [
+				{ wave: 'square', duty: 0.5, freq: f, slide: oct(1, T), vibDepth: depth, vibSpeed: speed, sustain: 0.6 * T, decay: 0.4 * T },
+				{ wave: 'saw', freq: f / 2, slide: oct(1, T), vibDepth: depth, vibSpeed: speed, sustain: 0.6 * T, decay: 0.4 * T, lpf: 2000, volume: 0.4 }];
+		})],
+	]);
+	// 王道RPG：メニュー（共通 UI と同じ考え方。文字送りは最も小さく短く）
+	addGroup('rpg_menu', '王道RPG', 'メニュー', [
+		['cursor', 'カーソル', makePreset('se_rpg_cursor', 'small', 'cursor', (r, T) => [
+			{ wave: 'square', duty: 0.5, freq: r.f(900, 1300), sustain: 0.3 * T, decay: 0.7 * T }], { len: [0.3, 0.6] })],
+		['decide', '決定', makePreset('se_rpg_decide', 'medium', 'decide', (r, T) => {
+			const f = r.f(700, 1000);
+			return [{ type: 'seq', wave: 'square', duty: 0.25, notes: [[f, 0.4 * T], [f * 1.5, 0.6 * T]] }];
+		}, { len: [0.05, 0.3] })],
+		['cancel', 'キャンセル', makePreset('se_rpg_cancel', 'small', 'cancel', (r, T) => {
+			const f = r.f(600, 900);
+			return [{ type: 'seq', wave: 'triangle', notes: [[f, 0.45 * T], [f / 1.335, 0.55 * T]] }];
+		}, { len: [0.6, 0.95] })],
+		['text', '文字送り', makePreset('se_rpg_text', 'small', 'text', (r, T) => [
+			{ wave: 'square', duty: 0.25, freq: r.f(1500, 2200), sustain: 0.2 * T, decay: 0.8 * T }], { len: [0, 0.1], peak: 0.25 })],
+		['buzzer', 'できない（ブッブー）', makePreset('se_rpg_buzzer', 'medium', 'buzzer', (r, T) => {
+			const f = r.f(110, 160);
+			return [
+				{ type: 'seq', wave: 'square', duty: 0.5, notes: [[f, 0.5 * T], [f, 0.5 * T]], lpf: 1500 },
+				{ type: 'seq', wave: 'saw', notes: [[f * 1.01, 0.5 * T], [f * 1.01, 0.5 * T]], lpf: 1000, volume: 0.4 }];
+		}, { len: [0.5, 0.85] })],
+	]);
+
+	// 名前（se_…）でプリセットを探す。なければ null
+	function getPreset(name) {
+		for (const g of PRESET_GROUPS) for (const it of g.items) if (it.data.name === name) return it;
+		return null;
 	}
 
 	// ------------------------------------------------------------ 少し変える・変化版
@@ -484,7 +773,7 @@
 	return {
 		WAVES: LEGACY_WAVES, PRESETS: LEGACY_PRESETS,
 		SOURCES, LAYER_TYPES, IMPORTANCES, IMPORTANCE, PARAMS, DEFAULT_LAYER, DEFAULT_SFX, MAX_LAYERS, MAX_PRE_GAP, PEAK,
-		parseNotes, normalize, validate, isLegacy, fromLegacy, render, soundMs,
-		KINDS, generate, mutate, variations,
+		parseNotes, normalize, validate, isLegacy, fromLegacy, render, soundMs, SLOW_RATE, renderSlow, exportFiles,
+		KINDS, generate, mutate, variations, SETS, generateSet, PRESET_SEED, PRESET_GROUPS, getPreset,
 	};
 });

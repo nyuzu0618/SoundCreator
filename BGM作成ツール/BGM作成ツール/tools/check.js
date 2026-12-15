@@ -7,6 +7,9 @@
  *   node tools/check.js levels <a.wav> <b.wav> ...               … 強さレベル別：合計の最大音量
  *   node tools/check.js sfx <効果音データ.json> [--out 出力.wav]   … 効果音を書き出して調べる（NaN なし・最後が無音へ・最大音量が peak どおり・直前の間が無音）
  *   node tools/check.js importance <小.json> <中.json> ... [--out フォルダ] … 重要度の順に並べた効果音：上ほど長さ・RMS・最大音量が大きいか（--out で <name>.wav を書き出す）
+ *   node tools/check.js set <セット> <シード> [--out フォルダ]       … セット生成（hit damage spell defeat）：重要度の順・作り分け（--out で WAV を書き出す）
+ *   node tools/check.js slow <効果音データ.json> [倍率]            … スロー版（renderSlow。0.5〜0.8、既定 0.6）を調べる
+ *   node tools/check.js preset <グループ|all> [--out フォルダ]      … ジャンル別のプリセット（rpg_battle など）を調べる（--out でグループごとのフォルダに WAV を書き出す）
  *   node tools/check.js all                                    … 下の TARGETS をまとめて調べる
  * 基準を外れたものがあれば終了コード 1。
  */
@@ -53,6 +56,15 @@ const TARGETS = [
 	...Object.keys(Sfx.KINDS).flatMap((kind) => [101, 102, 103].map((seed) => ({ type: 'gen', kind, seed }))),
 	...Object.keys(Sfx.KINDS).flatMap((kind) => Sfx.IMPORTANCES.map((importance) => ({ type: 'gen', kind, seed: 101, importance }))),
 	...['jump', 'explosion', 'decide'].map((kind) => ({ type: 'var', kind, seed: 101 })),
+	// 03_04：セット生成（4セット × シード 101〜103）
+	...['hit', 'damage', 'spell', 'defeat'].flatMap((id) => [101, 102, 103].map((seed) => ({ type: 'set', id, seed }))),
+	// 03_05：スロー版（撃破セットのボス撃破 × シード 101〜103 は既定の倍率、シード 101 は 0.5・0.8 も。おまかせ生成の特大も）
+	...[101, 102, 103].map((seed) => ({ type: 'slow', set: 'defeat', seed })),
+	...[0.5, 0.8].map((rate) => ({ type: 'slow', set: 'defeat', seed: 101, rate })),
+	...['explosion', 'powerup'].map((kind) => ({ type: 'slow', kind, seed: 101, importance: 'huge' })),
+	{ type: 'slow', kind: 'jump', seed: 101 },
+	// 03_06〜：ジャンル別のプリセット（全グループ）
+	...Sfx.PRESET_GROUPS.map((g) => ({ type: 'preset', id: g.id })),
 	{ type: 'importance', name: '手作り', files: ['small', 'medium', 'large', 'huge'].map((n) => path.join(__dirname, 'samples', `sfx_importance_${n}.json`)) },
 ];
 
@@ -163,12 +175,13 @@ function tailErrors(a, len, sr) {
 
 // ------------------------------------------------------------ 効果音  spec_detail §13
 // 基準：NaN なし・最後が無音へ向かう・最大音量が peak どおり（上限 0.9）・頭の直前の間がぴったり無音・同じデータなら同じ音
-function checkSfx(name, data, out) {
+function checkSfx(name, data, out, renderFn) {
+	const renderOf = renderFn || Sfx.render;
 	const errs = Sfx.validate(data);
 	if (errs.length) { console.log(`NG 効果音 ${name}: 効果音データのまちがい：${errs.join(' / ')}`); return false; }
 	const d = Sfx.normalize(data);
 	const t0 = Date.now();
-	const a = Sfx.render(data);
+	const a = renderOf(data);
 	const ms = Date.now() - t0;
 	const m = measure(a);
 	const errors = [];
@@ -182,7 +195,7 @@ function checkSfx(name, data, out) {
 	for (let i = 0; i < Math.min(pre, m.length); i++) if (a.left[i] !== 0 || a.right[i] !== 0) preBad++;
 	if (preBad) errors.push(`直前の間（${d.preGap}ms）に音が ${preBad} サンプル`);
 	if (pre >= m.length) errors.push('直前の間のあとに音がない');
-	const b = Sfx.render(JSON.parse(JSON.stringify(data)));
+	const b = renderOf(JSON.parse(JSON.stringify(data)));
 	if (!Buffer.from(E.toWav(a.left, a.right)).equals(Buffer.from(E.toWav(b.left, b.right)))) errors.push('同じデータで同じ音にならない');
 	if (out) writeWav(out, a);
 	console.log(`${errors.length ? 'NG' : 'OK'} 効果音 ${name}: ${(m.length / E.SR * 1000).toFixed(0)}ms（直前の間 ${d.preGap}ms）  層 ${d.layers.length}  ` +
@@ -337,6 +350,119 @@ function checkLevels(files) {
 	return ok;
 }
 
+// スロー版（spec_detail §13）：効果音の基準（renderSlow で）＋ 音の部分がもとの 1/倍率 より長い（余韻も足す）か
+function checkSlow(name, data, rate) {
+	const d = Sfx.normalize(data);
+	const label = `${name} スロー版×${rate === undefined ? Sfx.SLOW_RATE.def : rate}`;
+	let ok = checkSfx(label, data, null, (x) => Sfx.renderSlow(x, rate));
+	const errors = [];
+	const k = rate === undefined ? Sfx.SLOW_RATE.def : rate;
+	const pre = Math.round(E.SR * d.preGap / 1000);
+	const n0 = Sfx.render(data).left.length - pre, n1 = Sfx.renderSlow(data, rate).left.length - pre;
+	if (!(n1 > n0 / k)) errors.push(`音の部分 ${(n1 / E.SR * 1000).toFixed(0)}ms がもと ${(n0 / E.SR * 1000).toFixed(0)}ms ÷ ${k} より短い`);
+	const files = Sfx.exportFiles(data, rate).map((f) => f.file);
+	if (d.importance === 'huge' && !files.includes(d.name + '_slow.wav')) errors.push('書き出しの一覧に _slow.wav がない');
+	if (d.importance !== 'huge' && files.length !== 1) errors.push('特大でないのにスロー版がある');
+	for (const e of errors) console.log('   - ' + label + '：' + e);
+	return ok && errors.length === 0;
+}
+
+// プリセット（spec_detail §13）：グループの全部に、効果音の基準・重要度の範囲（特大はスロー版も）。
+// 名前が se_ で始まり重ならないか、名前・表示名にゲームの固有名を使っていないか（「作らないもの」）。outDir を渡すと WAV を書き出す
+const BANNED_WORDS = ['dragon', 'quest', 'dq', 'ドラゴン', 'クエスト', 'ドラクエ', 'ホイミ', 'ベホマ', 'メラ', 'ヒャド', 'ギラ', 'イオ', 'バギ', 'デイン', 'ルカニ', 'スカラ', 'ルーラ', 'リレミト', 'スライム', 'ザオリク'];
+function checkPresets(groupId, outDir) {
+	const g = Sfx.PRESET_GROUPS.find((x) => x.id === groupId);
+	if (!g) { console.log(`NG プリセット ${groupId}: ない（${Sfx.PRESET_GROUPS.map((x) => x.id).join(', ')}）`); return false; }
+	let ok = true;
+	const errors = [];
+	const all = Sfx.PRESET_GROUPS.flatMap((x) => x.items.map((it) => it.data.name));
+	for (const it of g.items) {
+		const d = Sfx.normalize(it.data);
+		if (!/^se_[a-z0-9_]+$/.test(d.name)) errors.push(`名前 ${d.name} が se_<英小文字・数字・_> ではない`);
+		if (all.filter((n) => n === d.name).length > 1) errors.push(`名前 ${d.name} が重なっている`);
+		const text = (d.name + ' ' + it.label + ' ' + g.label).toLowerCase();
+		for (const w of BANNED_WORDS) if (text.includes(w)) errors.push(`${d.name}（${it.label}）に固有名「${w}」`);
+		if (!Sfx.IMPORTANCES.includes(it.data.importance)) errors.push(`${d.name} に重要度がない`);
+		for (const f of Sfx.exportFiles(it.data)) {
+			const out = outDir ? path.join(outDir, f.file) : null;
+			if (f.slow) ok = checkSlow(d.name, it.data) && ok;
+			else ok = checkSfx(`${g.label} ${it.label} ${d.name}`, it.data, out) && ok;
+			if (f.slow && out) writeWav(out, f.render());
+		}
+		for (const e of rangeErrors(d, Sfx.soundMs(d))) errors.push(`${d.name}：${e}`);
+	}
+	console.log(`${errors.length ? 'NG' : 'OK'} プリセット ${g.genre}：${g.label}（${g.items.length}個）`);
+	for (const e of errors) console.log('   - ' + e);
+	return ok && errors.length === 0;
+}
+
+// 低い音（fc Hz 以下）の割合：1次の LPF を通した音のエネルギー ÷ もとの音のエネルギー
+function lowRatio(x, fc) {
+	const k = 1 - Math.exp(-2 * Math.PI * fc / E.SR);
+	let y = 0, lo = 0, all = 0;
+	for (let i = 0; i < x.length; i++) { y += k * (x[i] - y); lo += y * y; all += x[i] * x[i]; }
+	return all > 0 ? lo / all : 0;
+}
+
+// セット生成（spec_detail §13）：1つずつの基準・重要度の範囲・名前・同じシードで同じデータ・
+// 重要度がちがう音どうしで上ほど長さ・RMS・最大音量が大きいか・セットごとの作り分け（素材から変えているか）
+function checkSet(setId, seed, outDir) {
+	const list = Sfx.generateSet(setId, seed);
+	const S = Sfx.SETS[setId];
+	const name = `セット ${setId} シード${seed}`;
+	let ok = true;
+	const errors = [];
+	if (JSON.stringify(Sfx.generateSet(setId, seed)) !== JSON.stringify(list)) errors.push('同じセット・シードで同じデータにならない');
+	const rows = list.map((data, i) => {
+		const d = Sfx.normalize(data);
+		const item = S.items[i];
+		if (d.name !== `se_${setId}_${item.id}`) errors.push(`名前が ${d.name}（se_${setId}_${item.id} のはず）`);
+		if (d.importance !== item.importance) errors.push(`${d.name} の重要度が ${d.importance}（${item.importance} のはず）`);
+		ok = checkSfx(d.name, data, outDir ? path.join(outDir, d.name + '.wav') : null) && ok;
+		const a = Sfx.render(data), pre = Math.round(E.SR * d.preGap / 1000);
+		const bodyL = a.left.subarray(pre);
+		const body = measure({ left: bodyL, right: a.right.subarray(pre) });
+		for (const e of rangeErrors(d, body.length / E.SR * 1000)) errors.push(`${d.name}：${e}`);
+		return { id: item.id, d, rank: Sfx.IMPORTANCES.indexOf(d.importance), length: a.left.length, rms: body.rms, peak: body.peak,
+			bass: lowRatio(bodyL, 150), high: 1 - lowRatio(bodyL, 2000) };
+	});
+	for (const p of rows) for (const r of rows) {
+		if (r.rank <= p.rank) continue;
+		for (const [key, label] of [['length', '長さ'], ['rms', 'RMS'], ['peak', '最大音量']]) {
+			if (!(r[key] > p[key])) errors.push(`${r.d.name}（${r.d.importance}）の${label}が ${p.d.name}（${p.d.importance}）以下`);
+		}
+	}
+	// 作り分け：音量だけでなく素材から変えているか
+	const by = {};
+	for (const r of rows) by[r.id] = r;
+	const layers = (id) => by[id].d.layers;
+	if (new Set(rows.map((r) => JSON.stringify(r.d.layers.map((l) => [l.type, l.wave])))).size < 2) errors.push('どの音も同じ音のもと');
+	if (setId === 'hit') {
+		if (!layers('critical').some((l) => l.wave === 'metal' || (l.jumpTime > 0 && l.jumpAmount > 1))) errors.push('会心に高い金属音・上へ跳ねる音がない');
+		if (layers('miss').length !== 1 || layers('miss')[0].wave !== 'noise') errors.push('ミスが1層のノイズではない');
+	}
+	if (setId === 'damage') {
+		if (!(by.enemy.high > by.ally.high)) errors.push(`敵へのダメージが味方の被弾より明るくない（高い音の割合 ${by.enemy.high.toFixed(2)} / ${by.ally.high.toFixed(2)}）`);
+		if (!(by.heavy.bass > by.ally.bass)) errors.push(`痛恨の低音が味方の被弾より強くない（低い音の割合 ${by.heavy.bass.toFixed(2)} / ${by.ally.bass.toFixed(2)}）`);
+	}
+	if (setId === 'spell') {
+		// 詠唱は1つだけ（どの効果でも同じ音を使う）
+		if (rows.filter((r) => r.id === 'cast').length !== 1) errors.push('詠唱が1つではない');
+		const fx = ['fire', 'ice', 'thunder', 'wind', 'heal', 'buff'];
+		for (const id of fx) if (!by[id]) errors.push('効果 ' + id + ' がない');
+		if (new Set(fx.map((id) => JSON.stringify(layers(id)))).size !== fx.length) errors.push('同じ効果の音がある');
+		if (!by.fail) errors.push('失敗がない');
+	}
+	if (setId === 'defeat') {
+		if (!(by.boss.d.preGap > 0)) errors.push('ボス撃破に直前の間がない');
+		if (!(by.boss.bass > by.enemy.bass)) errors.push('ボス撃破の低音が雑魚の撃破より強くない');
+	}
+	console.log(`${errors.length ? 'NG' : 'OK'} ${name}: ` + rows.map((r) =>
+		`${r.id}(${Sfx.IMPORTANCE[r.d.importance].label}) ${(r.length / E.SR * 1000).toFixed(0)}ms/RMS ${r.rms.toFixed(3)}/低 ${r.bass.toFixed(2)}/高 ${r.high.toFixed(2)}`).join('  '));
+	for (const e of errors) console.log('   - ' + e);
+	return ok && errors.length === 0;
+}
+
 function writeWav(file, a) {
 	fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
 	fs.writeFileSync(file, E.toWav(a.left, a.right));
@@ -360,6 +486,14 @@ function main(argv) {
 	}
 	if (cmd === 'style') return checkSong(`${args[0]} シード${args[1]}`, songFromStyle(args[0], args[1]), out);
 	if (cmd === 'importance') return checkImportance('指定の' + args.length + 'つ', args.map(readSfxFile), out);
+	if (cmd === 'slow') return checkSlow(path.basename(args[0]), JSON.parse(fs.readFileSync(args[0], 'utf8')), args[1] === undefined ? undefined : Number(args[1]));
+	if (cmd === 'preset') {
+		const ids = args[0] === 'all' || !args[0] ? Sfx.PRESET_GROUPS.map((g) => g.id) : args[0].split(',');
+		let ok = true;
+		for (const id of ids) ok = checkPresets(id, out ? path.join(out, id) : null) && ok;
+		return ok;
+	}
+	if (cmd === 'set') return checkSet(args[0], Number(args[1]), out);
 	if (cmd === 'sfx') return checkSfx(path.basename(args[0]), JSON.parse(fs.readFileSync(args[0], 'utf8')), out);
 	if (cmd === 'wav') return checkWav(args[0], kind);
 	if (cmd === 'levels') return checkLevels(args);
@@ -379,6 +513,12 @@ function main(argv) {
 			else if (t.type === 'sfx') ok = checkSfx(path.basename(t.file), JSON.parse(fs.readFileSync(t.file, 'utf8'))) && ok;
 			else if (t.type === 'gen') ok = checkGenerate(t.kind, t.seed, t.importance) && ok;
 			else if (t.type === 'var') ok = checkVariations(t.kind, t.seed) && ok;
+			else if (t.type === 'slow') {
+				const data = t.set ? Sfx.generateSet(t.set, t.seed).find((x) => Sfx.normalize(x).importance === 'huge') : Sfx.generate(t.kind, t.seed, t.importance);
+				ok = checkSlow(`${data.name} シード${t.seed}`, data, t.rate) && ok;
+			}
+			else if (t.type === 'preset') ok = checkPresets(t.id) && ok;
+			else if (t.type === 'set') ok = checkSet(t.id, t.seed) && ok;
 			else if (t.type === 'importance') ok = checkImportance(t.name, t.files.map(readSfxFile)) && ok;
 			else if (t.type === 'sfxLegacy') for (const se of Sfx.PRESETS) ok = checkSfx(se.file + '（古い形）', se) && ok;
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
