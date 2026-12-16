@@ -26,6 +26,7 @@ const JINGLE_END_MAX = 0.01;   // ジングルの最後のサンプルの上限
 const SLOW_RENDER_MS = 30000;  // 書き出し時間の目安
 const SFX_PEAK_LIMIT = 0.9;    // 効果音の最大音量の上限（重要度「特大」の目安）
 const SFX_PEAK_TOL = 0.002;    // 効果音の最大音量と peak のずれの許容
+const SFX_LOOP_MIN_MS = 1000;  // ループする効果音（ドローンなど）の長さの最小
 
 // all で調べる対象
 const TARGETS = [
@@ -189,7 +190,9 @@ function checkSfx(name, data, out, renderFn) {
 	if (m.bad) errors.push(`数値でない値が ${m.bad} 個`);
 	if (Math.abs(m.peak - d.peak) > SFX_PEAK_TOL) errors.push(`最大音量 ${m.peak.toFixed(3)} ≠ 指定 ${d.peak}`);
 	if (m.peak > SFX_PEAK_LIMIT + 1e-6) errors.push(`最大音量 ${m.peak.toFixed(3)} > ${SFX_PEAK_LIMIT}`);
-	errors.push(...tailErrors(a, m.length, a.sampleRate || E.SR));
+	// ループする効果音（loop: true）は、最後が無音へ向かう代わりに、曲のループと同じ基準（つなぎ目の段差 ≦ 音の中の最大の段差）
+	if (d.loop) { if (m.seam > m.maxStep) errors.push(`つなぎ目の段差 ${m.seam.toFixed(4)} > 音の中の最大 ${m.maxStep.toFixed(4)}`); }
+	else errors.push(...tailErrors(a, m.length, a.sampleRate || E.SR));
 	const pre = Math.round(E.SR * d.preGap / 1000);
 	let preBad = 0;
 	for (let i = 0; i < Math.min(pre, m.length); i++) if (a.left[i] !== 0 || a.right[i] !== 0) preBad++;
@@ -207,7 +210,9 @@ function checkSfx(name, data, out, renderFn) {
 // 長さ（直前の間を除く ms）・層の数・直前の間が重要度の範囲に入っているか
 function rangeErrors(d, ms) {
 	const imp = Sfx.IMPORTANCE[d.importance], errors = [];
-	if (ms < imp.length[0] || ms > imp.length[1]) errors.push(`長さ ${ms.toFixed(0)}ms が ${imp.label} の範囲 ${imp.length.join('〜')}ms の外`);
+	// ループする効果音は鳴らし続けるもの：長さは重要度の範囲でなく SFX_LOOP_MIN_MS 以上
+	if (d.loop) { if (ms < SFX_LOOP_MIN_MS) errors.push(`ループの長さ ${ms.toFixed(0)}ms < ${SFX_LOOP_MIN_MS}ms`); }
+	else if (ms < imp.length[0] || ms > imp.length[1]) errors.push(`長さ ${ms.toFixed(0)}ms が ${imp.label} の範囲 ${imp.length.join('〜')}ms の外`);
 	if (d.layers.length < imp.layers[0] || d.layers.length > imp.layers[1]) errors.push(`層 ${d.layers.length} が ${imp.label} の範囲 ${imp.layers.join('〜')} の外`);
 	if (d.preGap < imp.preGap[0] || d.preGap > imp.preGap[1]) errors.push(`直前の間 ${d.preGap}ms が ${imp.label} の範囲 ${imp.preGap.join('〜')}ms の外`);
 	return errors;

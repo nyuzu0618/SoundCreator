@@ -57,7 +57,9 @@
 	];
 	const DEFAULT_LAYER = { type: 'tone', wave: 'square', notes: [] };
 	for (const [key, , , , , def] of PARAMS) DEFAULT_LAYER[key] = def;
-	const DEFAULT_SFX = { version: 1, name: 'se_new', seed: 1, importance: 'medium', preGap: 0, peak: PEAK.def, layers: [] };
+	const DEFAULT_SFX = { version: 1, name: 'se_new', seed: 1, importance: 'medium', preGap: 0, peak: PEAK.def, loop: false, layers: [] };
+	// ループする効果音（loop: true。ホラーのドローンなど）：最後の LOOP_FADE_MS を頭に重ねてつなぎ目をなくす。直前の間は 0
+	const LOOP_FADE_MS = 500;
 
 	// ------------------------------------------------------------ 重要度（メリハリ）spec_detail §13。値は仮説（研究の観察チェック表の結果で直す）
 	// 鳴る回数が多い出来事ほど小さく短く、まれな出来事ほど大きく長く厚く。
@@ -115,8 +117,9 @@
 			seed: Math.floor(num(data.seed, DEFAULT_SFX.seed)) >>> 0,
 			importance,
 			// 直前の間・最大音量は、書いていなければ重要度の既定値（最大音量は効果音ごとに正規化せず重要度の目安にそろえる）
-			preGap: clamp(num(data.preGap, imp.preGapDef), 0, MAX_PRE_GAP),
+			preGap: data.loop === true ? 0 : clamp(num(data.preGap, imp.preGapDef), 0, MAX_PRE_GAP),
 			peak: clamp(num(data.peak, imp.peak), PEAK.min, PEAK.max),
+			loop: data.loop === true,
 			layers,
 		};
 	}
@@ -143,6 +146,7 @@
 				}
 			});
 		}
+		if (data.loop !== undefined && typeof data.loop !== 'boolean') e.push('loop は true か false です');
 		if (data.importance !== undefined && !IMPORTANCES.includes(data.importance)) e.push('重要度 ' + data.importance + ' はありません（' + IMPORTANCES.join(' / ') + '）');
 		for (const key of ['seed', 'preGap', 'peak']) {
 			if (data[key] !== undefined && !Number.isFinite(Number(data[key]))) e.push(key + ' が数値ではありません');
@@ -191,7 +195,8 @@
 	// 効果音の音の部分の長さ（ms。直前の間を除く）。render と同じ数え方
 	function soundMs(data) {
 		const d = normalize(data);
-		return Math.max(1, ...d.layers.map((l) => layerPlan(l).total)) / SR * 1000;
+		const N = Math.max(1, ...d.layers.map((l) => layerPlan(l).total));
+		return (d.loop ? N - loopFadeS(N) : N) / SR * 1000;
 	}
 
 	function renderLayer(l, seed, index) {
@@ -270,15 +275,29 @@
 		const N = Math.max(1, ...bufs.map((b) => b.length));
 		const mix = new Float32Array(N);
 		for (const b of bufs) for (let i = 0; i < b.length; i++) mix[i] += b[i];
-		const fade = Math.min(N, ms2s(END_FADE_MS));
-		for (let i = 0; i < fade; i++) mix[N - fade + i] *= 1 - (i + 1) / fade;
+		const body = d.loop ? toLoop(mix) : mix;
+		if (!d.loop) {
+			const fade = Math.min(N, ms2s(END_FADE_MS));
+			for (let i = 0; i < fade; i++) mix[N - fade + i] *= 1 - (i + 1) / fade;
+		}
+		const M = body.length;
 		let mx = 0;
-		for (let i = 0; i < N; i++) mx = Math.max(mx, Math.abs(mix[i]));
+		for (let i = 0; i < M; i++) mx = Math.max(mx, Math.abs(body[i]));
 		const g = mx > 0 ? d.peak / mx : 0;
 		const pre = ms2s(d.preGap);
-		const out = new Float32Array(pre + N);
-		for (let i = 0; i < N; i++) out[pre + i] = mix[i] * g;
+		const out = new Float32Array(pre + M);
+		for (let i = 0; i < M; i++) out[pre + i] = body[i] * g;
 		return { left: out, right: out, sampleRate: SR };
+	}
+
+	// ループ：長さ N の音の最後の W サンプルを頭に重ねる（頭は 0→1、重ねる側は 1→0）。長さは N - W。
+	// out の最後 x[M-1] の次が out[0]≒x[M] になるので、つなぎ目はもとの音の隣どうしと同じ
+	function loopFadeS(N) { return Math.min(ms2s(LOOP_FADE_MS), Math.floor(N / 3)); }
+	function toLoop(x) {
+		const N = x.length, W = loopFadeS(N), M = N - W;
+		const out = x.slice(0, M);
+		for (let i = 0; i < W; i++) { const t = i / W; out[i] = x[i] * t + x[M + i] * (1 - t); }
+		return out;
 	}
 
 	// ------------------------------------------------------------ スロー版  spec_detail §13
@@ -330,7 +349,7 @@
 	function exportFiles(data, rate) {
 		const d = normalize(data);
 		const list = [{ file: d.name + '.wav', slow: false, render: () => render(d) }];
-		if (IMPORTANCE[d.importance].slow) list.push({ file: d.name + '_slow.wav', slow: true, render: () => renderSlow(d, rate) });
+		if (IMPORTANCE[d.importance].slow && !d.loop) list.push({ file: d.name + '_slow.wav', slow: true, render: () => renderSlow(d, rate) });
 		return list;
 	}
 
@@ -696,6 +715,198 @@
 		}, { len: [0.5, 0.85] })],
 	]);
 
+	// 共通 UI（短い矩形波やサイン波。キャンセルは下へ、決定は上へ。エラーは低い音を2回）
+	addGroup('ui', '共通', 'UI', [
+		['decide', '決定', makePreset('se_ui_decide', 'medium', 'ui-decide', (r, T) => {
+			const f = r.f(800, 1100);
+			return [{ type: 'seq', wave: 'square', duty: 0.5, notes: [[f, 0.35 * T], [f * 2, 0.65 * T]], lpf: 5000 }];
+		}, { len: [0, 0.15] })],
+		['cancel', 'キャンセル', makePreset('se_ui_cancel', 'small', 'ui-cancel', (r, T) => {
+			const f = r.f(700, 1000);
+			return [{ type: 'seq', wave: 'square', duty: 0.5, notes: [[f, 0.45 * T], [f / 1.5, 0.55 * T]], lpf: 3500 }];
+		}, { len: [0.6, 0.95] })],
+		['cursor', 'カーソル', makePreset('se_ui_cursor', 'small', 'ui-cursor', (r, T) => [
+			{ wave: 'triangle', freq: r.f(1000, 1400), punch: 0.3, sustain: 0.3 * T, decay: 0.7 * T }], { len: [0.2, 0.5] })],
+		['error', 'エラー', makePreset('se_ui_error', 'medium', 'ui-error', (r, T) => {
+			const f = r.f(150, 220);
+			return [
+				{ type: 'seq', wave: 'square', duty: 0.5, notes: [[f, 0.5 * T], [f, 0.5 * T]], lpf: 1800 },
+				{ type: 'seq', wave: 'triangle', notes: [[f / 2, 0.5 * T], [f / 2, 0.5 * T]], volume: 0.5 }];
+		}, { len: [0.35, 0.6] })],
+		['pause', 'ポーズ', makePreset('se_ui_pause', 'medium', 'ui-pause', (r, T) => {
+			const f = r.f(700, 900);
+			return [{ type: 'seq', wave: 'square', duty: 0.25, notes: [[f * 2, 0.25 * T], [f, 0.25 * T], [f * 2, 0.5 * T]], lpf: 6000 }];
+		}, { len: [0.3, 0.5] })],
+		['text', '文字送り', makePreset('se_ui_text', 'small', 'ui-text', (r, T) => [
+			{ wave: 'triangle', freq: r.f(800, 1100), sustain: 0.3 * T, decay: 0.7 * T }], { len: [0, 0.1], peak: 0.25 })],
+	]);
+	// 今の9つの効果音（se_type など。ファイル名はそのまま）を新しい方式で近い音に作り直したもの。
+	// もとは倍音つきサイン波（sine2）なので、サイン波＋三角波の重ねで近づける。高さ・長さはもとの音の並びに合わせる
+	function legacyLike(name, imp, notes, opts) {
+		const total = notes.reduce((s, n) => s + n[1], 0);
+		const I = IMPORTANCE[imp];
+		const a = (total - I.length[0]) / (I.length[1] - I.length[0]);
+		return makePreset(name, imp, 'legacy-' + name, (r, T) => {
+			const k = T / total, ns = notes.map(([f, ms]) => [f, ms * k]);
+			const main = ns.length > 1 ? { type: 'seq', wave: 'sine', notes: ns }
+				: { wave: 'sine', freq: ns[0][0], punch: 0.3, sustain: 0.25 * T, decay: 0.75 * T };
+			const layers = [Object.assign(main, opts.main)];
+			if (opts.extra) layers.push(opts.extra(T));
+			if (I.layers[1] > 1) layers.push(Object.assign({}, main, { wave: 'triangle', volume: 0.25 }, main.notes ? { notes: ns.map(([f, ms]) => [f * 2, ms]) } : { freq: main.freq * 2 }));
+			return layers.slice(0, I.layers[1]);
+		}, { len: [clamp(a - 0.03, 0, 1), clamp(a + 0.03, 0, 1)], peak: opts.peak, echo: opts.echo });
+	}
+	addGroup('ui_legacy', '共通', 'UI（今の9つ）', [
+		['type', '正しく打った', legacyLike('se_type', 'small', [[1400, 35]], { peak: 0.3 })],
+		['miss', 'ミス', legacyLike('se_miss', 'medium', [[160, 140]], {
+			main: { wave: 'square', duty: 0.5, slide: oct(-0.32, 140), lpf: 1500 },
+			extra: (T) => ({ wave: 'noise', freq: 800, punch: 0.5, sustain: 0.1 * T, decay: 0.6 * T, lpf: 1200, volume: 0.3 }) })],
+		['word', '1単語打ち終えた', legacyLike('se_word', 'medium', [[880, 60], [1320, 110]], {})],
+		['cursor', 'カーソル移動', legacyLike('se_cursor', 'small', [[660, 45]], {})],
+		['decide', '決定', legacyLike('se_decide', 'medium', [[990, 60], [1480, 100]], {})],
+		['start', 'スタート', legacyLike('se_start', 'large', [[523, 90], [659, 90], [784, 90], [1046, 200]], {})],
+		['finish', 'ゲーム終了', legacyLike('se_finish', 'large', [[1046, 120], [784, 120], [659, 120], [523, 300]], {})],
+		['levelup', 'レベルアップ', legacyLike('se_levelup', 'large', [[784, 80], [988, 80], [1318, 180]], {})],
+		['combo', 'コンボレベルアップ', legacyLike('se_combo', 'medium', [[880, 60], [1175, 60], [1760, 140]], {})],
+	]);
+
+	// アクション/STG（ジャンプ・コインは表の作り方。よく鳴るショット・コイン・着地は小さく短く）
+	addGroup('action', 'アクション/STG', 'アクション/STG', [
+		['jump', 'ジャンプ', makePreset('se_act_jump', 'medium', 'act-jump', (r, T) => [
+			{ wave: 'square', duty: r.f(0.3, 0.5), dutySweep: oct(-0.15, T), freq: r.f(280, 320), slide: oct(1, T), sustain: 0.3 * T, decay: 0.7 * T }], { len: [0.1, 0.45] })],
+		['coin', 'コイン', makePreset('se_act_coin', 'small', 'act-coin', (r, T) => [
+			{ wave: 'square', duty: 0.5, freq: r.f(900, 1100), jumpAmount: 1.335, jumpTime: 0.3 * T, punch: 0.5, sustain: 0.4 * T, decay: 0.6 * T }], { len: [0.75, 1] })],
+		['shot', 'ショット', makePreset('se_act_shot', 'small', 'act-shot', (r, T) => [
+			{ wave: 'square', duty: 0.3, dutySweep: oct(0.2, T), freq: r.f(1400, 1800), slide: oct(-2.5, T), punch: 0.3, sustain: 0.15 * T, decay: 0.85 * T, hpf: 200 }], { len: [0.6, 0.95] })],
+		['laser', 'レーザー', makePreset('se_act_laser', 'medium', 'act-laser', (r, T) => {
+			const f = r.f(2500, 3500);
+			return [
+				{ wave: 'saw', freq: f, slide: oct(-3, T), sustain: 0.2 * T, decay: 0.8 * T, lpf: 9000 },
+				{ wave: 'square', duty: 0.15, freq: f * 1.01, slide: oct(-3, T), phaserOffset: 2, phaserSweep: 6, sustain: 0.2 * T, decay: 0.8 * T, volume: 0.4 }];
+		}, { len: [0.3, 0.6] })],
+		['explosion', '爆発', makePreset('se_act_explosion', 'large', 'act-explosion', (r, T) => [
+			{ wave: 'noise', freq: r.f(500, 800), slide: oct(-1.2, T), punch: 0.7, sustain: 0.15 * T, decay: 0.85 * T, lpf: r.f(3500, 5000), lpfSweep: oct(-1.2, T) },
+			{ wave: 'sine', freq: r.f(50, 70), slide: oct(-0.6, T), punch: 0.4, sustain: 0.2 * T, decay: 0.8 * T, volume: 0.85 },
+			{ wave: 'square', duty: 0.5, freq: r.f(40, 55), vibDepth: 1, vibSpeed: 9, sustain: 0.1 * T, decay: 0.6 * T, lpf: 300, volume: 0.35 }], { len: [0.5, 0.8] })],
+		['powerup', 'パワーアップ', makePreset('se_act_powerup', 'large', 'act-powerup', (r, T) => {
+			const f = r.f(300, 400), n = 5;
+			return [
+				{ wave: 'square', duty: 0.4, freq: f, slide: oct(1.5, T / n), repeat: T / n, sustain: 0.7 * T, decay: 0.3 * T },
+				{ wave: 'triangle', freq: f * 2, slide: oct(1.5, T / n), repeat: T / n, sustain: 0.7 * T, decay: 0.3 * T, volume: 0.3 }];
+		}, { len: [0.3, 0.5] })],
+		['oneup', '1UP', makePreset('se_act_oneup', 'large', 'act-oneup', (r, T) => {
+			const f = r.f(500, 600), ns = [1, 1.26, 1.5, 2, 2.52, 3].map((k) => [f * k, T / 6]);
+			return [
+				{ type: 'seq', wave: 'square', duty: 0.25, notes: ns },
+				{ type: 'seq', wave: 'triangle', notes: ns.map(([x, ms]) => [x / 2, ms]), volume: 0.4 }];
+		}, { len: [0.2, 0.4] })],
+		['charge', 'チャージ', makePreset('se_act_charge', 'large', 'act-charge', (r, T) => {
+			const f = r.f(180, 240);
+			return [
+				{ wave: 'saw', freq: f, slide: oct(2, T), vibDepth: 0.4, vibSpeed: 22, attack: 0.3 * T, sustain: 0.6 * T, decay: 0.1 * T, lpf: 4000 },
+				{ wave: 'square', duty: 0.2, dutySweep: oct(0.5, T), freq: f * 1.5, slide: oct(2, T), vibDepth: 0.4, vibSpeed: 22, attack: 0.3 * T, sustain: 0.6 * T, decay: 0.1 * T, volume: 0.3 }];
+		}, { len: [0.6, 0.9], echo: false })],
+		['warp', 'ワープ', makePreset('se_act_warp', 'large', 'act-warp', (r, T) => {
+			const f = r.f(350, 450);
+			return [
+				{ wave: 'square', duty: 0.5, freq: f, slide: oct(1.5, T), vibDepth: 3, vibSpeed: 18, phaserOffset: 3, phaserSweep: 8, sustain: 0.6 * T, decay: 0.4 * T },
+				{ wave: 'triangle', freq: f * 2, slide: oct(-1, T), vibDepth: 3, vibSpeed: 18, sustain: 0.6 * T, decay: 0.4 * T, volume: 0.4 }];
+		}, { len: [0.4, 0.7] })],
+		['damage', '被弾', makePreset('se_act_damage', 'medium', 'act-damage', (r, T) => [
+			{ wave: 'square', duty: 0.5, freq: r.f(350, 450), slide: oct(-1.5, T), punch: 0.5, sustain: 0.15 * T, decay: 0.85 * T, lpf: 4000 },
+			{ wave: 'noise', freq: 1500, sustain: 0.05 * T, decay: 0.4 * T, volume: 0.5 }], { len: [0.3, 0.6] })],
+		['land', '着地', makePreset('se_act_land', 'small', 'act-land', (r, T) => [
+			{ wave: 'noise', freq: r.f(300, 500), punch: 0.8, sustain: 0.05 * T, decay: 0.95 * T, lpf: r.f(700, 1000) }], { len: [0.4, 0.8] })],
+	]);
+
+	// 段ごとに音階（長音階）で高くした変化版：<名前>_1 〜 _count。連鎖など
+	const STEP_RATIOS = [1, 9 / 8, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 15 / 8, 2];
+	function scaleSteps(data, count) {
+		const n = clamp(Math.round(num(count, 8)), 1, STEP_RATIOS.length);
+		const base = normalize(data);
+		return STEP_RATIOS.slice(0, n).map((k, i) => {
+			const d = JSON.parse(JSON.stringify(base));
+			for (const l of d.layers) {
+				if (l.type === 'seq') l.notes = l.notes.map(([f, ms]) => [f * k, ms]);
+				else l.freq *= k;
+			}
+			d.layers = tidy(normalize(d).layers);
+			d.name = `${base.name}_${i + 1}`;
+			return d;
+		});
+	}
+
+	// パズル（「ポン」という短い音。連鎖は1〜8段を音階で高くする）
+	const chainBase = makePreset('se_puzzle_chain', 'medium', 'pz-chain', (r, T) => {
+		const f = r.f(500, 560);
+		return [
+			{ wave: 'sine', freq: f, jumpAmount: 1.5, jumpTime: 0.2 * T, punch: 0.5, sustain: 0.25 * T, decay: 0.75 * T },
+			{ wave: 'triangle', freq: f * 2, jumpAmount: 1.5, jumpTime: 0.2 * T, sustain: 0.1 * T, decay: 0.5 * T, volume: 0.3 }];
+	}, { len: [0.3, 0.5] });
+	addGroup('puzzle', 'パズル', 'パズル', [
+		['place', '置く', makePreset('se_puzzle_place', 'small', 'pz-place', (r, T) => [
+			{ wave: 'sine', freq: r.f(350, 450), slide: oct(-0.3, T), punch: 0.6, sustain: 0.15 * T, decay: 0.85 * T, lpf: 2500 }], { len: [0.5, 0.8] })],
+		['match', 'そろう', makePreset('se_puzzle_match', 'medium', 'pz-match', (r, T) => {
+			const f = r.f(600, 750);
+			return [
+				{ type: 'seq', wave: 'sine', notes: [[f, 0.4 * T], [f * 1.5, 0.6 * T]] },
+				{ type: 'seq', wave: 'triangle', notes: [[f * 2, 0.4 * T], [f * 3, 0.6 * T]], volume: 0.25 }];
+		}, { len: [0.2, 0.4] })],
+		['clear', '消える', makePreset('se_puzzle_clear', 'medium', 'pz-clear', (r, T) => [
+			{ wave: 'square', duty: 0.25, freq: r.f(900, 1200), slide: oct(1, T), punch: 0.4, sustain: 0.2 * T, decay: 0.8 * T, lpf: 6000 },
+			{ wave: 'noise', freq: 6000, hpf: 3000, hpfSweep: oct(1, T), sustain: 0.1 * T, decay: 0.7 * T, volume: 0.35 }], { len: [0.4, 0.7] })],
+		...scaleSteps(chainBase, 8).map((d, i) => [`chain_${i + 1}`, `連鎖${i + 1}`, d]),
+		['warning', '残り時間の警告', makePreset('se_puzzle_warning', 'medium', 'pz-warning', (r, T) => {
+			const f = r.f(1000, 1200);
+			return [{ type: 'seq', wave: 'square', duty: 0.5, notes: [[f, 0.25 * T], [f * 0.75, 0.25 * T], [f, 0.25 * T], [f * 0.75, 0.25 * T]], lpf: 5000 }];
+		}, { len: [0.75, 0.95] })],
+	]);
+
+	// ホラー（高い音は削る。きしみ＝低いのこぎり波の高さを揺らして共鳴。風・囁き＝ノイズを動くフィルターで）
+	// ドローン：ループする低い音。音の高さ・ゆらぎはループの長さ（LOOP_FADE_MS を除く）でちょうど整数回まわる値にする
+	function makeDrone(name, loopMs) {
+		const r = makeR(hash(PRESET_SEED, 'sfx-preset', 'hr-drone'));
+		const cyc = (hz) => Math.max(1, Math.round(hz * loopMs / 1000)) * 1000 / loopMs; // loopMs に整数回入る周波数
+		// f は偶数回まわる値（f×1.5 も整数回になるように）
+		const f = cyc(r.f(50, 60) / 2) * 2, lfo = cyc(0.4), sus = loopMs + LOOP_FADE_MS;
+		const data = {
+			version: 1, name, seed: PRESET_SEED, importance: 'medium', preGap: 0, peak: 0.4, loop: true,
+			layers: [
+				{ wave: 'saw', freq: f, vibDepth: 0.3, vibSpeed: lfo, sustain: sus, decay: 10, lpf: 350, lpfReso: 0.5 },
+				{ wave: 'sine', freq: f * 1.5, vibDepth: 0.2, vibSpeed: lfo * 2, sustain: sus, decay: 10, lpf: 1500, volume: 0.5 }],
+		};
+		// 立ち上がり・消える長さ・フィルターの余韻のぶん伸ばす長さを詰めて、ループの長さを loopMs ちょうどにする
+		const extra = soundMs(data) - loopMs;
+		for (const l of data.layers) l.sustain -= extra;
+		data.layers = tidy(normalize(data).layers);
+		return data;
+	}
+	addGroup('horror', 'ホラー', 'ホラー', [
+		['heartbeat', '心拍', makePreset('se_horror_heartbeat', 'medium', 'hr-heart', (r, T) => {
+			const f = r.f(50, 60);
+			return [
+				{ type: 'seq', wave: 'sine', notes: [[f, 0.4 * T], [f * 0.94, 0.6 * T]], lpf: 250 },
+				{ type: 'seq', wave: 'triangle', notes: [[f * 2, 0.4 * T], [f * 1.88, 0.6 * T]], lpf: 300, volume: 0.3 }];
+		}, { len: [0.75, 0.95], echo: false })],
+		['footstep', '足音', makePreset('se_horror_footstep', 'small', 'hr-step', (r, T) => [
+			{ wave: 'noise', freq: r.f(250, 500), punch: 0.8, sustain: 0.05 * T, decay: 0.95 * T, lpf: r.f(500, 900), lpfReso: 0.3 }], { len: [0.6, 0.9] })],
+		['creak', '扉のきしみ', makePreset('se_horror_creak', 'large', 'hr-creak', (r, T) => {
+			const f = r.f(90, 140);
+			return [
+				{ wave: 'saw', freq: f, slide: oct(r.f(-0.4, 0.4), T), vibDepth: r.f(1.5, 3), vibSpeed: r.f(6, 11), attack: 0.2 * T, sustain: 0.5 * T, decay: 0.3 * T, lpf: r.f(700, 1100), lpfReso: 0.85 },
+				{ wave: 'noise', freq: 800, attack: 0.2 * T, sustain: 0.5 * T, decay: 0.3 * T, lpf: 600, volume: 0.25 }];
+		}, { len: [0.5, 0.8] })],
+		['wind', '風', makePreset('se_horror_wind', 'large', 'hr-wind', (r, T) => [
+			{ wave: 'noise', freq: r.f(1500, 3000), attack: 0.4 * T, sustain: 0.2 * T, decay: 0.4 * T, lpf: r.f(500, 900), lpfReso: 0.7, lpfSweep: oct(1, T) },
+			{ wave: 'noise', freq: r.f(1500, 3000), attack: 0.3 * T, sustain: 0.3 * T, decay: 0.4 * T, lpf: r.f(1200, 1800), lpfReso: 0.6, lpfSweep: oct(-1, T), volume: 0.5 }], { len: [0.8, 1] })],
+		['whisper', '囁き', makePreset('se_horror_whisper', 'medium', 'hr-whisper', (r, T) => [
+			{ wave: 'noise', freq: r.f(3000, 6000), vibDepth: 4, vibSpeed: r.f(6, 10), attack: 0.3 * T, sustain: 0.3 * T, decay: 0.4 * T, hpf: 1500, lpf: r.f(3000, 4500), lpfReso: 0.6, lpfSweep: oct(r.f(-0.8, 0.8), T) }], { len: [0.7, 0.95] })],
+		['metal', '金属音', makePreset('se_horror_metal', 'large', 'hr-metal', (r, T) => [
+			{ wave: 'metal', freq: r.f(300, 500), punch: 0.6, sustain: 0.05 * T, decay: 0.95 * T, lpf: 3500 },
+			{ wave: 'sine', freq: r.f(80, 120), sustain: 0.1 * T, decay: 0.6 * T, volume: 0.4 }], { len: [0.6, 0.9] })],
+		['drone', 'ドローン（ループ）', makeDrone('se_horror_drone', 2400)],
+	]);
+
 	// 名前（se_…）でプリセットを探す。なければ null
 	function getPreset(name) {
 		for (const g of PRESET_GROUPS) for (const it of g.items) if (it.data.name === name) return it;
@@ -774,6 +985,6 @@
 		WAVES: LEGACY_WAVES, PRESETS: LEGACY_PRESETS,
 		SOURCES, LAYER_TYPES, IMPORTANCES, IMPORTANCE, PARAMS, DEFAULT_LAYER, DEFAULT_SFX, MAX_LAYERS, MAX_PRE_GAP, PEAK,
 		parseNotes, normalize, validate, isLegacy, fromLegacy, render, soundMs, SLOW_RATE, renderSlow, exportFiles,
-		KINDS, generate, mutate, variations, SETS, generateSet, PRESET_SEED, PRESET_GROUPS, getPreset,
+		KINDS, generate, mutate, variations, scaleSteps, SETS, generateSet, PRESET_SEED, PRESET_GROUPS, getPreset, LOOP_FADE_MS,
 	};
 });
