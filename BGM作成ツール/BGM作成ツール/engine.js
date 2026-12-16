@@ -329,7 +329,7 @@
 		Instruments, Composer, Styles, Sfx, Engine,
 		SR, WAVES, ENVS, DRUM_NAMES,
 		KEY_NAMES: Composer.KEY_NAMES, TRACK_NAMES: Composer.TRACK_NAMES, RANGES: Composer.RANGES,
-		STYLES: Styles.STYLES, getStyle: Styles.getStyle, SCALES: Composer.SCALES, SCALE_NAMES: Composer.SCALE_NAMES,
+		STYLES: Styles.STYLES, getStyle: Styles.getStyle, listStyles: Styles.listStyles, listGenres: Styles.listGenres, GENRE_NAMES: Styles.GENRE_NAMES, SCALES: Composer.SCALES, SCALE_NAMES: Composer.SCALE_NAMES,
 		SE_WAVES: Sfx.WAVES, SE_PRESETS: Sfx.PRESETS,
 		noteName: Composer.noteName, midiToFreq, totalSteps, lengthSamples, lengthSeconds,
 		makeRng, render, renderHurry, renderNote, toWav, INSTRUMENTS: Instruments.INSTRUMENTS,

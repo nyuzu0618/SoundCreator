@@ -365,6 +365,12 @@
 	const FORMS = ['standard', 'through', 'short'];
 
 	function getStyle(id) { return STYLES.find((s) => s.id === id) || null; }
+	// ジャンルの表示名（無いジャンルは ID のまま出す）
+	const GENRE_NAMES = { basic: '基本', rpg: 'RPG', action: 'アクション', stg: 'シューティング', puzzle: 'パズル', casual: 'カジュアル', horror: 'ホラー', mystery: '推理', test: '確認用' };
+	// スタイルの一覧。genre を渡すとそのジャンルだけ（スタイルを足すと画面に自動で出る）
+	function listStyles(genre) { return STYLES.filter((s) => !genre || s.genre === genre); }
+	// ジャンルの一覧（STYLES に出てくる順）
+	function listGenres() { return [...new Set(STYLES.map((s) => s.genre))]; }
 
 	// 型を拍子つきで取り出す。無ければ例外（spec_detail §6：対応する拍子の型が無いときはエラー）
 	function getPattern(name, meter, styleId) {
@@ -402,6 +408,6 @@
 	}
 
 	return {
-		PATTERN_LIB, STYLES, ROLE_MIX, ROLES, FORMS, getStyle, getPattern, checkStyleDef,
+		PATTERN_LIB, STYLES, ROLE_MIX, ROLES, FORMS, GENRE_NAMES, getStyle, listStyles, listGenres, getPattern, checkStyleDef,
 	};
 });

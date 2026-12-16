@@ -37,12 +37,19 @@
 	.part .dot { width: 10px; height: 10px; border-radius: 50%; }
 	.part .name { flex: 1; }
 	.part label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 2px; }
+	.part .lv { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+	.addpart { display: flex; gap: 6px; margin: 8px 0 2px; }
+	h3.sub { margin: 12px 0 6px; font-size: 13px; color: var(--accent2); }
+	.progerr { font-size: 12px; margin: 4px 0; white-space: pre-wrap; word-break: break-all; }
+	.progerr .bad { background: #d03040; color: #fff; border-radius: 2px; padding: 0 1px; }
+	.progerr .msg { color: #ff7080; display: block; }
+	.addpart select { flex: 1; max-width: none; }
 	.work { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 	.transport { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 	.transport .pos { font-variant-numeric: tabular-nums; color: var(--accent2); min-width: 150px; }
 	.hint { color: var(--muted); font-size: 12px; }
 	#rollWrap { flex: 1; overflow: auto; position: relative; }
-	#rollInner { display: flex; }
+	#rollInner { display: flex; width: max-content; }  /* 鍵盤の sticky が横スクロールの最後まで効くように */
 	#keys { position: sticky; left: 0; z-index: 2; background: var(--panel); }
 	#toast { position: fixed; right: 16px; bottom: 16px; background: var(--accent); color: #111; padding: 10px 16px; border-radius: 8px; font-weight: bold; opacity: 0; transition: opacity .3s; pointer-events: none; max-width: 480px; }
 	#toast.show { opacity: 1; }
@@ -94,34 +101,59 @@
 	<aside>
 		<section>
 			<h2>① おまかせ生成</h2>
-			<label class="row"><span>スタイル</span><select id="style"></select></label>
-			<label class="row"><span>テンポ（BPM）</span><input type="number" id="genBpm" min="50" max="220"></label>
+			<label class="row"><span>ジャンル</span><select id="genre"></select></label>
+			<label class="row"><span>場面スタイル</span><select id="style"></select></label>
+			<div class="hint" id="styleInfo"></div>
+			<label class="row"><span>音色セット</span><select id="genPalette"><option value="chip">チップ</option><option value="acoustic">生楽器風</option></select></label>
 			<label class="row"><span>調</span><select id="genKey"></select></label>
-			<label class="row"><span>長さ</span><select id="genBars"><option value="8">8小節</option><option value="16">16小節</option><option value="24">24小節</option><option value="32">32小節</option></select></label>
+			<label class="row"><span>音階</span><select id="genScale"></select></label>
+			<label class="row"><span>テンポ（BPM）</span><input type="number" id="genBpm" min="50" max="220"></label>
+			<label class="row"><span>拍子</span><select id="genMeter"></select></label>
+			<label class="row" id="genBarsRow"><span>長さ</span><select id="genBars"></select></label>
+			<label class="row" id="genBeatsRow"><span>長さ（拍）</span><input type="number" id="genBeats" min="1" max="64" step="1"></label>
 			<label class="row"><span>明るめにする</span><input type="checkbox" id="bright"></label>
 			<label class="row"><span>シード（曲の番号）</span><span><input type="number" id="seed" min="1" max="999999"> <button class="btn" id="dice" title="ランダムな番号にする">🎲</button></span></label>
 			<button class="btn main wide" id="generate">おまかせ生成</button>
 			<div class="hint">シードが同じなら同じ曲になります。気に入った番号はメモしておくと、あとで同じ曲を作れます。</div>
+			<h3 class="sub">和音進行</h3>
+			<input type="text" id="progText" style="width:100%" spellcheck="false" placeholder="例：I IV V I　（| で区切ってもよい。1小節に2つは I-V）">
+			<div class="progerr" id="progErr"></div>
+			<div class="hint" id="progInfo"></div>
+			<button class="btn wide" id="progRegen">この進行で作り直す</button>
 		</section>
 
 		<section>
 			<h2>② パート</h2>
 			<div class="parts" id="parts"></div>
+			<div class="row addpart"><select id="addRole" title="追加するパートの役割"></select><button class="btn" id="addPart">＋ パートを追加</button></div>
+			<div class="hint" id="partCount"></div>
 			<div id="partEdit" style="margin-top:8px">
-				<label class="row"><span>音色</span><select id="wave"></select></label>
+				<label class="row"><span>楽器</span><select id="wave"></select></label>
 				<label class="row"><span>音の長さ</span><select id="env"></select></label>
 				<label class="row"><span>音量</span><input type="range" id="vol" min="0" max="1" step="0.01"></label>
 				<label class="row"><span>左右</span><input type="range" id="pan" min="-1" max="1" step="0.05"></label>
+				<label class="row"><span>リバーブ量</span><input type="range" id="send" min="0" max="1" step="0.01"></label>
+				<label class="row"><span>強さレベル</span><select id="level"><option value="1">1（土台・いつも鳴る）</option><option value="2">2（重ねて盛り上げる）</option><option value="3">3（さらに重ねる）</option></select></label>
 				<button class="btn wide" id="regenPart">このパートだけ作り直す</button>
 				<button class="btn wide" id="clearPart">このパートの音符をすべて消す</button>
+				<button class="btn wide" id="delPart">このパートを削除</button>
 			</div>
 		</section>
 
 		<section>
 			<h2>③ 曲の設定</h2>
 			<label class="row"><span>曲名</span><input type="text" id="name" style="width:170px"></label>
+			<label class="row"><span>曲の種類</span><select id="kind"><option value="loop">ループ</option><option value="jingle">ジングル（ループしない）</option><option value="introLoop">イントロ付きループ</option></select></label>
+			<label class="row" id="introRow"><span>イントロの小節数</span><input type="number" id="introBars" min="0" max="63" step="1"></label>
 			<label class="row"><span>テンポ（BPM）</span><input type="number" id="bpm" min="50" max="220"></label>
-			<label class="row"><span>長さ</span><select id="bars"><option value="8">8小節</option><option value="16">16小節</option><option value="24">24小節</option><option value="32">32小節</option></select></label>
+			<label class="row"><span>拍子</span><select id="meter"></select></label>
+			<label class="row"><span>スウィング（跳ねる）</span><input type="checkbox" id="swingOn"></label>
+			<label class="row" id="swingRow"><span>跳ねる量</span><span><input type="range" id="swing" min="0" max="0.5" step="0.01" style="width:110px"> <span id="swingV"></span></span></label>
+			<label class="row" id="barsRow"><span>長さ</span><select id="bars"></select></label>
+			<label class="row" id="beatsRow"><span>長さ（拍）</span><input type="number" id="beats" min="1" max="256" step="1"></label>
+			<label class="row"><span>リバーブの大きさ</span><input type="range" id="rvSize" min="0" max="1" step="0.01"></label>
+			<label class="row"><span>リバーブの量</span><input type="range" id="rvWet" min="0" max="1" step="0.01"></label>
+			<label class="row"><span>高音の減り方</span><input type="range" id="rvDamp" min="0" max="1" step="0.01"></label>
 			<label class="row"><span>全体の音量</span><input type="range" id="master" min="0.2" max="1.5" step="0.05"></label>
 			<div class="hint" id="songInfo"></div>
 		</section>
@@ -286,7 +318,12 @@
 'use strict';
 const E = BgmEngine;
 const $ = (id) => document.getElementById(id);
-const COLORS = { melody: '#ffb020', bass: '#40d0ff', chord: '#60e080', drums: '#ff7ab0' };
+const COLORS = { melody: '#ffb020', counter: '#ffe070', chord: '#60e080', arp: '#a8f070', pad: '#70c8b0', bass: '#40d0ff', drums: '#ff7ab0', perc: '#ff9a60' };
+const ROLE_IDS = Object.keys(E.TRACK_NAMES);  // spec_detail §6 の8種類
+// パートを足したときの楽器（チップ系。あとで変えられる）
+const ROLE_INST = { melody: 'pulse25', counter: 'triangle', chord: 'square', arp: 'pulse12', pad: 'pad', bass: 'triangle', drums: 'kit_chip', perc: 'kit_standard' };
+const SWING_DEFAULT = 0.33;  // スウィングを入れたときの既定（3連符の跳ね。spec_detail §5）
+const INST_GROUPS = [['chip', 'チップ'], ['acoustic', '生楽器風'], ['drum', 'ドラムキット']];
 const CELL_W = 20, CELL_H = 16, KEY_W = 90;
 // ゲームで使う BGM のファイル名（前の PRESETS から移した。ゲーム側の名前に合わせる）
 const GAME_FILES = ['bgm_title', 'bgm_game', 'bgm_result', 'bgm_title2', 'bgm_game_normal', 'bgm_game_hard'];
@@ -331,15 +368,21 @@ function changed() {
 const player = {
 	ctx: null, src: null, buffer: null, playing: false, startAt: 0, offset: 0, timer: 0,
 	ensure() { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); },
+	loops: true, loopStart: 0,  // ジングルはループしない。イントロ付きループはイントロの後からくり返す
 	build() {
 		const r = E.render(song);
 		const b = this.ctx.createBuffer(2, r.left.length, r.sampleRate);
 		b.copyToChannel(r.left, 0); b.copyToChannel(r.right, 1);
 		this.buffer = b;
+		this.loops = song.kind !== 'jingle';
+		this.loopStart = r.intro ? r.intro.left.length / r.sampleRate : 0;
 	},
 	position() {
 		if (!this.playing || !this.buffer) return this.offset;
-		return (this.ctx.currentTime - this.startAt + this.offset) % this.buffer.duration;
+		const t = this.ctx.currentTime - this.startAt + this.offset, d = this.buffer.duration;
+		if (!this.loops) return Math.min(t, d);
+		if (t < d) return t;
+		return this.loopStart + (t - d) % (d - this.loopStart);
 	},
 	play(from) {
 		this.ensure();
@@ -348,7 +391,9 @@ const player = {
 		this.build();
 		this.offset = Math.min(from || 0, this.buffer.duration - 0.01);
 		const src = this.ctx.createBufferSource();
-		src.buffer = this.buffer; src.loop = true;
+		src.buffer = this.buffer; src.loop = this.loops;
+		if (this.loops && this.loopStart > 0) { src.loopStart = this.loopStart; src.loopEnd = this.buffer.duration; }
+		src.onended = () => { if (this.src === src) this.stop(); };  // ジングルが終わったら止める
 		src.connect(this.ctx.destination);
 		src.start(0, this.offset);
 		this.src = src; this.startAt = this.ctx.currentTime; this.playing = true;
@@ -403,9 +448,20 @@ function tick() {
 }
 
 // ------------------------------------------------------------ ピアノロール
+function instDef(id) { return E.INSTRUMENTS.find((d) => d.id === id); }
+// ピアノロールに出す音の範囲：役割の範囲と楽器の音域の重なり。置いてある音符は必ず入れる
+function partRange(tr) {
+	if (isDrumPart(tr)) return [0, E.KITS[tr.instrument].length - 1];
+	const rr = (tr.role !== 'drums' && tr.role !== 'perc' && E.RANGES[tr.role]) || E.RANGES.melody;
+	const d = instDef(tr.instrument);
+	const ir = d ? d.range : rr;
+	let lo = Math.max(rr[0], ir[0]), hi = Math.min(rr[1], ir[1]);
+	if (hi - lo < 12) [lo, hi] = ir;
+	for (const n of tr.notes) { lo = Math.min(lo, n.p); hi = Math.max(hi, n.p); }
+	return [Math.max(0, lo), Math.min(127, hi)];
+}
 function rows() {
-	const tr = track(selKind);
-	const [lo, hi] = isDrumPart(tr) ? [0, E.KITS[tr.instrument].length - 1] : (E.RANGES[tr.role] || E.RANGES.melody);
+	const [lo, hi] = partRange(track(selKind));
 	const r = [];
 	for (let p = hi; p >= lo; p--) r.push(p);
 	return r;
@@ -415,12 +471,13 @@ function scaleSet() {
 	const sc = E.SCALES[g.scale] || E.SCALES.major;
 	return { key: g.key || 0, set: new Set(sc.map((x) => (x + (g.key || 0)) % 12)) };
 }
+// 描くのは見えている範囲だけ（64小節・8パートでも重くならないように）。スクロールしたら描き直す
 function drawRoll() {
 	if (!song) return;
 	const rs = rows();
 	const steps = E.totalSteps(song);
 	const W = steps * CELL_W, H = rs.length * CELL_H;
-	const grid = $('grid'), keys = $('keys');
+	const grid = $('grid'), keys = $('keys'), wrap = $('rollWrap');
 	if (grid.width !== W || grid.height !== H) { grid.width = W; grid.height = H; }
 	if (keys.width !== KEY_W || keys.height !== H) { keys.width = KEY_W; keys.height = H; }
 	const g = grid.getContext('2d'), k = keys.getContext('2d');
@@ -428,37 +485,52 @@ function drawRoll() {
 	const cur = track(selKind);
 	const isDrum = isDrumPart(cur);
 	const spb = E.stepsPerBar(song), beat = beatSteps();
+	// 見えている範囲（ステップ）。鍵盤の幅だけ左に余分に取る
+	const s0 = Math.max(0, Math.floor((wrap.scrollLeft - KEY_W) / CELL_W) - 1);
+	const s1 = Math.min(steps, Math.ceil((wrap.scrollLeft + wrap.clientWidth) / CELL_W) + 1);
+	const x0 = s0 * CELL_W, vw = (s1 - s0) * CELL_W;
+	const vis = (n) => n.s + n.l >= s0 && n.s <= s1;
+	g.save();
+	g.beginPath(); g.rect(x0, 0, vw, H); g.clip();
 
 	// 行の背景（音階の音は明るく、主音はさらに明るく）
+	k.clearRect(0, 0, KEY_W, H);
 	rs.forEach((p, i) => {
 		const inScale = isDrum || set.has(p % 12);
 		g.fillStyle = isDrum ? (i % 2 ? '#141c33' : '#18213b') : (p % 12 === key ? '#243056' : inScale ? '#1a2440' : '#0f1529');
-		g.fillRect(0, i * CELL_H, W, CELL_H);
+		g.fillRect(x0, i * CELL_H, vw, CELL_H);
 		k.fillStyle = isDrum ? '#243056' : (p % 12 === key ? '#34406a' : inScale ? '#243056' : '#141a2e');
 		k.fillRect(0, i * CELL_H, KEY_W, CELL_H);
 		k.fillStyle = inScale ? '#e8ecf5' : '#6c7486';
-		k.font = '12px "Meiryo UI"';
-		k.fillText(isDrum ? E.KITS[cur.instrument][p] : E.noteName(p), 6, i * CELL_H + 12);
+		k.font = isDrum ? '11px "Meiryo UI"' : '12px "Meiryo UI"';
+		k.fillText(isDrum ? (E.KITS[cur.instrument][p] || String(p)) : E.noteName(p), 6, i * CELL_H + 12);
 	});
-	// 縦線（拍と小節）
-	for (let s = 0; s <= steps; s++) {
+	// 縦線（拍と小節。拍子に合わせて 12 または 16 マスで1小節）
+	for (let s = s0; s <= s1; s++) {
 		g.fillStyle = s % spb === 0 ? '#8890a0' : s % beat === 0 ? '#3a4256' : '#1e2640';
 		g.fillRect(s * CELL_W, 0, 1, H);
 		if (s % spb === 0 && s < steps) { g.fillStyle = '#8890a0'; g.font = '11px sans-serif'; g.fillText(String(s / spb + 1), s * CELL_W + 3, 11); }
 	}
+	// イントロの終わりの印
+	if (song.kind === 'introLoop' && song.introBars > 0) {
+		const xi = song.introBars * spb * CELL_W;
+		g.fillStyle = '#ffb020'; g.fillRect(xi - 1, 0, 3, H);
+		g.font = 'bold 11px "Meiryo UI"'; g.fillText('ここからループ', xi + 5, 24);
+	}
 	const rowOf = (p) => rs.indexOf(p);
 	// 他のパートを薄く
 	if ($('ghost').checked && !isDrum) {
-			for (const tr of song.parts) {
+		for (const tr of song.parts) {
 			if (tr.id === cur.id || isDrumPart(tr)) continue;
 			g.globalAlpha = 0.18; g.fillStyle = partColor(tr);
-			for (const n of tr.notes) { const r = rowOf(n.p); if (r >= 0) g.fillRect(n.s * CELL_W + 1, r * CELL_H + 3, n.l * CELL_W - 2, CELL_H - 6); }
+			for (const n of tr.notes) { if (!vis(n)) continue; const r = rowOf(n.p); if (r >= 0) g.fillRect(n.s * CELL_W + 1, r * CELL_H + 3, n.l * CELL_W - 2, CELL_H - 6); }
 			g.globalAlpha = 1;
 		}
 	}
 	// 選んでいるパートの音符
 	g.fillStyle = partColor(cur);
 	for (const n of cur.notes) {
+		if (!vis(n)) continue;
 		const r = rowOf(n.p);
 		if (r < 0) continue;
 		g.globalAlpha = 0.45 + 0.55 * (n.v === undefined ? 1 : n.v);
@@ -470,7 +542,9 @@ function drawRoll() {
 		const x = player.position() / stepDur() * CELL_W;
 		g.fillStyle = '#ffffff'; g.fillRect(x, 0, 2, H);
 	}
+	g.restore();
 }
+$('rollWrap').addEventListener('scroll', () => { if (!player.playing) { cancelAnimationFrame(drawRoll.raf); drawRoll.raf = requestAnimationFrame(drawRoll); } });
 $('grid').addEventListener('mousedown', (ev) => {
 	if (!song) return;
 	const rect = ev.target.getBoundingClientRect();
@@ -505,6 +579,7 @@ function refreshParts() {
 		const d = document.createElement('div');
 		d.className = 'part' + (tr.id === selKind ? ' sel' : '');
 		d.innerHTML = `<span class="dot" style="background:${partColor(tr)}"></span><span class="name">${tr.name}（${tr.notes.length}音）</span>` +
+			`<span class="lv" title="強さレベル">L${tr.level || 1}</span>` +
 			`<label title="消音"><input type="checkbox" data-k="mute" ${tr.mute ? 'checked' : ''}>M</label>` +
 			`<label title="このパートだけ再生"><input type="checkbox" data-k="solo" ${tr.solo ? 'checked' : ''}>S</label>`;
 		d.addEventListener('click', (ev) => {
@@ -518,47 +593,222 @@ function refreshParts() {
 	}
 	const tr = track(selKind);
 	const isDrum = isDrumPart(tr);
-	$('wave').disabled = isDrum; $('env').disabled = isDrum;
-	$('wave').value = E.WAVES[tr.instrument] ? tr.instrument : 'square';
-	$('env').value = tr.params.env || 'normal';
+	$('env').disabled = isDrum;
+	$('wave').value = tr.instrument;
+	$('env').value = typeof tr.params.env === 'string' && E.ENVS[tr.params.env] ? tr.params.env : '';
 	$('vol').value = tr.volume;
 	$('pan').value = tr.pan;
+	$('send').value = tr.reverbSend;
+	$('level').value = String(tr.level || 1);
+	const n = song.parts.length;
+	$('addPart').disabled = n >= E.MAX_PARTS;
+	$('delPart').disabled = n <= 1;
+	$('partCount').textContent = `パート ${n} / ${E.MAX_PARTS}` + (n >= E.MAX_PARTS ? '（これ以上は足せません）' : '');
+}
+// 楽器の選択肢：チップ／生楽器風／ドラムキットに分ける（INSTRUMENTS と KITS から作る）
+function fillInstruments(sel) {
+	sel.innerHTML = '';
+	for (const [cat, label] of INST_GROUPS) {
+		const g = document.createElement('optgroup');
+		g.label = label;
+		const list = cat === 'drum'
+			? Object.keys(E.KITS).map((id) => instDef(id) || { id, label: id })
+			: E.INSTRUMENTS.filter((d) => d.category === cat);
+		for (const d of list) { const o = document.createElement('option'); o.value = d.id; o.textContent = d.label; g.appendChild(o); }
+		sel.appendChild(g);
+	}
+}
+// 試し弾き：ドラムはキック、ほかは音域の真ん中
+function previewPart(tr) {
+	if (isDrumPart(tr)) { player.preview(tr, 0); return; }
+	const [lo, hi] = partRange(tr);
+	player.preview(tr, Math.round((lo + hi) / 2));
+}
+function addPart() {
+	if (song.parts.length >= E.MAX_PARTS) { toast(`パートは${E.MAX_PARTS}つまでです`); return; }
+	const role = $('addRole').value;
+	snapshot();
+	// id は作曲部と同じ付け方（melody, melody2, …）
+	let id = role, k = 1;
+	while (song.parts.some((t) => t.id === id)) id = role + (++k);
+	const sends = E.Engine.REVERB_SENDS;
+	song.parts.push({
+		id, role, name: E.TRACK_NAMES[role] + (k > 1 ? k : ''), instrument: ROLE_INST[role] || 'square', params: {},
+		volume: E.Engine.DEFAULT_PART.volume, pan: 0, reverbSend: sends[role] !== undefined ? sends[role] : E.Engine.DEFAULT_PART.reverbSend,
+		level: 1, mute: false, solo: false, notes: [],
+	});
+	selKind = id;
+	refreshParts(); changed();
+	toast(`${track(id).name}を足しました。ピアノロールで音符を置けます`);
+}
+function deletePart() {
+	if (song.parts.length <= 1) { toast('パートは最低1つ必要です'); return; }
+	const tr = track(selKind);
+	if (!confirm(`${tr.name}を削除しますか？（「元に戻す」で戻せます）`)) return;
+	snapshot();
+	const i = song.parts.indexOf(tr);
+	song.parts.splice(i, 1);
+	selKind = song.parts[Math.min(i, song.parts.length - 1)].id;
+	refreshParts(); changed();
+	toast(`${tr.name}を削除しました`);
 }
 function refreshSong() {
 	if (!song.parts.some((t) => t.id === selKind)) selKind = song.parts[0].id;
 	$('name').value = song.name;
 	$('bpm').value = song.bpm;
-	$('bars').value = song.bars;
-	$('master').value = song.master;
+	refreshSongForm();
 	refreshParts();
 	refreshSongInfo();
+	refreshProg();
 	drawRoll();
 }
+// ③ 曲の設定の値（種類・拍子・スウィング・長さ・リバーブ・全体の音量）
+function refreshSongForm() {
+	const kind = song.kind || 'loop';
+	$('kind').value = kind;
+	$('introRow').style.display = kind === 'introLoop' ? '' : 'none';
+	$('introBars').max = Math.max(0, song.bars - 1);
+	$('introBars').value = song.introBars || 0;
+	$('meter').value = song.meter;
+	const no = song.meter === '6/8';  // 6/8 ではスウィングを使わない（spec_detail §5）
+	$('swingOn').disabled = no;
+	$('swingOn').checked = !no && song.swing > 0;
+	$('swingRow').style.display = $('swingOn').checked ? '' : 'none';
+	$('swing').value = song.swing > 0 ? song.swing : SWING_DEFAULT;
+	$('swingV').textContent = Number($('swing').value).toFixed(2);
+	const jingle = kind === 'jingle';
+	$('barsRow').style.display = jingle ? 'none' : '';
+	$('beatsRow').style.display = jingle ? '' : 'none';
+	if (![...$('bars').options].some((o) => Number(o.value) === song.bars)) {
+		const o = document.createElement('option'); o.value = song.bars; o.textContent = song.bars + '小節'; $('bars').appendChild(o);
+	}
+	$('bars').value = song.bars;
+	$('beats').value = song.beats || song.bars * beatsPerBar();
+	const rv = song.reverb || { size: 0.5, damp: 0.5, wet: 0.25 };
+	$('rvSize').value = rv.size; $('rvWet').value = rv.wet; $('rvDamp').value = rv.damp;
+	$('master').value = song.master;
+}
+function beatsPerBar() { return (E.meterInfo(song.meter) || E.meterInfo('4/4')).beatsPerBar; }
+// 長さや拍子が変わったら、はみ出した音符を消して長さを詰める
+function trimNotes() {
+	const total = E.totalSteps(song);
+	for (const tr of song.parts) {
+		tr.notes = tr.notes.filter((n) => n.s < total);
+		for (const n of tr.notes) n.l = Math.min(n.l, total - n.s);
+	}
+	if (song.kind === 'introLoop') song.introBars = Math.max(0, Math.min(song.introBars || 0, song.bars - 1));
+}
+function songEdited() { trimNotes(); refreshSongForm(); refreshParts(); changed(); }
 function refreshSongInfo() {
 	const g = song.gen || {};
 	const st = g.style && E.getStyle(g.style);
-	$('songInfo').textContent = `${E.lengthSeconds(song).toFixed(1)}秒でループ　` +
+	const sec = E.lengthSeconds(song);
+	const introSec = song.kind === 'introLoop' ? song.introBars * E.stepsPerBar(song) * stepDur() : 0;
+	const len = song.kind === 'jingle' ? `${sec.toFixed(1)}秒（ループしない）`
+		: introSec > 0 ? `イントロ ${introSec.toFixed(1)}秒＋ループ ${(sec - introSec).toFixed(1)}秒` : `${sec.toFixed(1)}秒でループ`;
+	$('songInfo').textContent = `${len}　` +
 		(st ? `スタイル：${st.label}${g.bright ? '（明るめ）' : ''}　調：${E.KEY_NAMES[g.key]} ${E.SCALE_NAMES[g.scale] || ''}　シード：${g.seed}` : '');
 }
-// 選んだスタイルのおすすめテンポ（範囲の真ん中。明るめなら少し速く）
+// ------------------------------------------------------------ ① おまかせ生成（spec_detail §15）
+const scaleLabel = (id) => E.SCALE_NAMES[id] || id;
+const isJingleStyle = (st) => st.form === 'short' || st.kind === 'jingle';
+// ジャンル → 場面スタイル（ジングル）。一覧は listStyles() から作る（スタイルを足すと自動で出る）
+function fillGenres() {
+	fillSelect($('genre'), E.listGenres().filter((g) => g !== 'test').map((g) => [g, E.GENRE_NAMES[g] || g]));
+}
+function fillStyles() {
+	const sel = $('style');
+	sel.innerHTML = '';
+	const list = E.listStyles($('genre').value);
+	for (const [label, jingle] of [['場面', false], ['ジングル', true]]) {
+		const items = list.filter((st) => isJingleStyle(st) === jingle);
+		if (!items.length) continue;
+		const g = document.createElement('optgroup'); g.label = label;
+		for (const st of items) { const o = document.createElement('option'); o.value = st.id; o.textContent = st.label; g.appendChild(o); }
+		sel.appendChild(g);
+	}
+	applyStyle();
+}
+// 選んだスタイルの範囲と既定値を出し、テンポ・拍子・音階・音色セット・長さの欄を合わせる
 function applyStyle() {
 	const st = E.getStyle($('style').value);
 	if (!st) return;
 	const r = Array.isArray(st.bpm) ? st.bpm : [st.bpm || 120, st.bpm || 120];
-	$('genBpm').value = Math.round((r[0] + r[1]) / 2) + ($('bright').checked && st.bright ? st.bright.bpmAdd || 0 : 0);
+	const bright = $('bright').checked && st.bright;
+	$('genBpm').value = Math.round((r[0] + r[1]) / 2) + (bright ? st.bright.bpmAdd || 0 : 0);
+	const scales = (bright && st.bright.scales) || st.scales;
+	const jingle = isJingleStyle(st);
+	$('styleInfo').textContent = `テンポ ${r[0]}〜${r[1]}　拍子 ${st.meters.join('・')}　音階 ${scales.map(scaleLabel).join('・')}` +
+		(jingle ? `　ジングル ${st.beats || '?'}拍` : '') + (st.bright ? '' : '　（明るめなし）');
+	fillSelect($('genScale'), [['', `スタイルの既定（${scales.map(scaleLabel).join('・')}）`]].concat(Object.keys(E.SCALES).map((id) => [id, scaleLabel(id)])));
+	fillSelect($('genMeter'), [['', `スタイルの既定（${st.meters.join('・')}）`]].concat(st.meters.map((m) => [m, m])));
+	// 音色セット：スタイルに無いものは選べない
+	for (const o of $('genPalette').options) o.disabled = !st.palettes[o.value];
+	if ($('genPalette').selectedOptions[0].disabled) {
+		const ok = [...$('genPalette').options].find((o) => !o.disabled);
+		if (ok) $('genPalette').value = ok.value;
+	}
+	$('genBarsRow').style.display = jingle ? 'none' : '';
+	$('genBeatsRow').style.display = jingle ? '' : 'none';
+	if (jingle) $('genBeats').value = st.beats || 8;
 }
 
 function doGenerate() {
-	if (song) snapshot();
 	const st = E.getStyle($('style').value);
-	song = E.generate({
-		style: st.id, bpm: Number($('genBpm').value) || 120, key: Number($('genKey').value), bars: Number($('genBars').value),
-		seed: Number($('seed').value) || 1, name: st.label + ($('bright').checked && st.bright ? '（明るめ）' : ''),
-		bright: $('bright').checked,
-	});
+	if (!st) return;
+	const p = {
+		style: st.id, bpm: Number($('genBpm').value) || undefined, key: Number($('genKey').value),
+		seed: Math.max(1, Math.min(999999, Math.floor(Number($('seed').value) || 1))),
+		name: st.label + ($('bright').checked && st.bright ? '（明るめ）' : ''),
+		bright: $('bright').checked, palette: $('genPalette').value,
+		scale: $('genScale').value || undefined, meter: $('genMeter').value || undefined,
+	};
+	if (isJingleStyle(st)) p.beats = Math.max(1, Math.round(Number($('genBeats').value) || st.beats || 8));
+	else p.bars = Number($('genBars').value);
+	let next;
+	try { next = E.generate(p); }
+	catch (e) { alert('作れませんでした：' + e.message); return; }
+	if (song) snapshot();
+	song = next;
 	refreshSong();
 	if (player.playing) player.play(0);
 	toast('曲を作りました。▶ 再生で聞いてみてください');
+}
+
+// ------------------------------------------------------------ 和音進行（文字で表示・書き換えて作り直す）
+function showProgError(text, r) {
+	const box = $('progErr');
+	box.innerHTML = '';
+	if (!r || r.ok) return;
+	const pos = Math.max(0, Math.min(r.pos, text.length));
+	const bad = document.createElement('span'); bad.className = 'bad';
+	bad.textContent = text.slice(pos, pos + 1) || '　';
+	const msg = document.createElement('span'); msg.className = 'msg';
+	msg.textContent = r.message || r.reason;
+	box.append(text.slice(0, pos), bad, text.slice(pos + 1), msg);
+}
+function refreshProg() {
+	const g = (song && song.gen) || {};
+	const can = !!g.style;
+	$('progRegen').disabled = !can;
+	$('progText').disabled = !can;
+	showProgError('', null);
+	if (!can) { $('progText').value = ''; $('progInfo').textContent = 'スタイルで作った曲だけ、進行を書き換えて作り直せます'; return; }
+	const used = g.progressionsUsed || {};
+	$('progText').value = g.progression || used.A || Object.values(used)[0] || '';
+	const blocks = Object.keys(used);
+	$('progInfo').textContent = g.progression ? '書き換えた進行で作っています（全ブロック同じ進行）'
+		: blocks.length > 1 ? `ブロックごとの進行：${blocks.map((b) => `${b}＝${used[b]}`).join('　')}。書き換えると全ブロックがこの進行になります` : '';
+}
+function regenWithProg() {
+	const text = $('progText').value;
+	const r = E.Composer.regenerateWithProgression(song, text);
+	if (!r.ok) { showProgError(text, r); toast('進行が読めませんでした（赤いところ）'); return; }
+	snapshot();
+	song = r.song;
+	refreshSong();
+	if (player.playing) player.play(player.position());
+	toast('この進行で作り直しました');
 }
 
 // ------------------------------------------------------------ イベント
@@ -566,14 +816,38 @@ document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('cli
 	document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
 	document.querySelectorAll('main').forEach((m) => m.classList.toggle('on', m.id === b.dataset.tab));
 }));
+$('genre').addEventListener('change', fillStyles);
 $('style').addEventListener('change', applyStyle);
+$('progRegen').addEventListener('click', regenWithProg);
+$('progText').addEventListener('input', () => { const t = $('progText').value; const r = E.Composer.parseProgression(t); showProgError(t, r); });
+$('progText').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') regenWithProg(); });
 $('bright').addEventListener('change', applyStyle);  // テンポのおすすめを合わせる
 $('dice').addEventListener('click', () => { $('seed').value = 1 + Math.floor(Math.random() * 99999); });
 $('generate').addEventListener('click', doGenerate);
-$('wave').addEventListener('change', () => { snapshot(); track(selKind).instrument = $('wave').value; changed(); player.preview(track(selKind), track(selKind).role === 'bass' ? 48 : 72); });
-$('env').addEventListener('change', () => { snapshot(); track(selKind).params.env = $('env').value; changed(); });
+$('wave').addEventListener('change', () => {
+	const tr = track(selKind);
+	const next = $('wave').value;
+	// ドラムキットとそれ以外では音符の番号の意味が違う（キット内の番号 / MIDI番号）
+	if (!!E.KITS[next] !== isDrumPart(tr) && tr.notes.length &&
+		!confirm('ドラムキットとほかの楽器を切り替えると、音符の番号の意味が変わります。\nこのパートの音符を消して切り替えますか？')) { $('wave').value = tr.instrument; return; }
+	snapshot();
+	if (!!E.KITS[next] !== isDrumPart(tr)) tr.notes = [];
+	tr.instrument = next;
+	refreshParts(); changed();
+	previewPart(tr);
+});
+$('env').addEventListener('change', () => {
+	snapshot();
+	const tr = track(selKind);
+	if ($('env').value) tr.params.env = $('env').value; else delete tr.params.env;
+	changed(); previewPart(tr);
+});
 $('vol').addEventListener('change', () => { snapshot(); track(selKind).volume = Number($('vol').value); changed(); });
 $('pan').addEventListener('change', () => { snapshot(); track(selKind).pan = Number($('pan').value); changed(); });
+$('send').addEventListener('change', () => { snapshot(); track(selKind).reverbSend = Number($('send').value); changed(); });
+$('level').addEventListener('change', () => { snapshot(); track(selKind).level = Number($('level').value); refreshParts(); changed(); });
+$('addPart').addEventListener('click', addPart);
+$('delPart').addEventListener('click', deletePart);
 $('regenPart').addEventListener('click', () => {
 	if (!song.gen || !song.gen.style) { alert('この曲はパートの作り直しに対応していません（スタイルで作った曲だけ）'); return; }
 	snapshot();
@@ -584,6 +858,7 @@ $('regenPart').addEventListener('click', () => {
 		if (JSON.stringify(track(selKind).notes) !== before) break;
 	}
 	refreshParts(); changed();
+	if (JSON.stringify(track(selKind).notes) === before) { song = JSON.parse(undoStack.pop()); refreshSong(); toast('このパートは作り直せませんでした（スタイルに無い、手で足したパートは作り直せません）'); return; }
 	toast(`${track(selKind).name}だけ作り直しました`);
 });
 $('clearPart').addEventListener('click', () => {
@@ -593,16 +868,44 @@ $('clearPart').addEventListener('click', () => {
 $('name').addEventListener('change', () => { snapshot(); song.name = $('name').value; });
 $('bpm').addEventListener('change', () => { snapshot(); song.bpm = Math.max(50, Math.min(220, Number($('bpm').value) || 120)); $('bpm').value = song.bpm; changed(); });
 $('master').addEventListener('change', () => { snapshot(); song.master = Number($('master').value); changed(); });
-$('bars').addEventListener('change', () => {
+$('bars').addEventListener('change', () => { snapshot(); song.bars = Number($('bars').value); songEdited(); });
+$('beats').addEventListener('change', () => {
 	snapshot();
-	song.bars = Number($('bars').value);
-	const total = E.totalSteps(song);
-	for (const tr of song.parts) {
-		tr.notes = tr.notes.filter((n) => n.s < total);
-		for (const n of tr.notes) n.l = Math.min(n.l, total - n.s);
-	}
-	refreshParts(); changed();
+	song.beats = Math.max(1, Math.min(E.MAX_BARS * 4, Math.round(Number($('beats').value) || 1)));
+	songEdited();
 });
+$('kind').addEventListener('change', () => {
+	snapshot();
+	song.kind = $('kind').value;
+	// ジングルは拍で長さを決める。初めてなら今の小節数ぶんの拍にする
+	if (song.kind === 'jingle' && !song.beats) song.beats = song.bars * beatsPerBar();
+	if (song.kind === 'introLoop' && !song.introBars) song.introBars = Math.min(4, song.bars - 1);
+	if (song.kind !== 'introLoop') song.introBars = 0;
+	songEdited();
+});
+$('introBars').addEventListener('change', () => {
+	snapshot();
+	song.introBars = Math.max(0, Math.min(song.bars - 1, Math.round(Number($('introBars').value) || 0)));
+	songEdited();
+});
+$('meter').addEventListener('change', () => {
+	if (song.parts.some((t) => t.notes.length) &&
+		!confirm('拍子を変えると、1小節のマスの数が変わります（音符の位置はマスのまま）。\nはみ出した音符は消えます。変えますか？')) { $('meter').value = song.meter; return; }
+	snapshot();
+	song.meter = $('meter').value;
+	if (song.meter === '6/8') song.swing = 0;
+	songEdited();
+});
+$('swingOn').addEventListener('change', () => { snapshot(); song.swing = $('swingOn').checked ? Number($('swing').value) || SWING_DEFAULT : 0; songEdited(); });
+$('swing').addEventListener('input', () => { $('swingV').textContent = Number($('swing').value).toFixed(2); });
+$('swing').addEventListener('change', () => { snapshot(); song.swing = Number($('swing').value); songEdited(); });
+for (const [id, k] of [['rvSize', 'size'], ['rvWet', 'wet'], ['rvDamp', 'damp']]) {
+	$(id).addEventListener('change', () => {
+		snapshot();
+		song.reverb = Object.assign({ size: 0.5, damp: 0.5, wet: 0.25 }, song.reverb, { [k]: Number($(id).value) });
+		changed();
+	});
+}
 $('fileName').addEventListener('change', () => { $('customRow').style.display = $('fileName').value === '__custom' ? '' : 'none'; });
 function fileBase() {
 	const v = $('fileName').value;
@@ -1064,12 +1367,19 @@ function seInit() {
 }
 
 // ------------------------------------------------------------ はじめに
-fillSelect($('style'), E.STYLES.filter((st) => st.genre !== 'test').map((st) => [st.id, st.label]));
+fillGenres();
 fillSelect($('genKey'), E.KEY_NAMES.map((n, i) => [i, n]));
-fillSelect($('wave'), Object.entries(E.WAVES));
-fillSelect($('env'), Object.entries(E.ENVS).map(([k, v]) => [k, v.label]));
+fillInstruments($('wave'));
+fillSelect($('meter'), Object.keys(E.METERS).map((m) => [m, m === '6/8' ? '6/8（スウィングなし）' : m]));
+fillSelect($('bars'), Array.from({ length: E.MAX_BARS / 4 }, (_, i) => [(i + 1) * 4, `${(i + 1) * 4}小節`]));
+fillSelect($('env'), [['', '楽器の既定']].concat(Object.entries(E.ENVS).map(([k, v]) => [k, v.label])));
+fillSelect($('addRole'), ROLE_IDS.map((r) => [r, `役割：${E.TRACK_NAMES[r]}`]));
 fillSelect($('fileName'), GAME_FILES.map((f) => [f, f + '.wav']).concat([['__custom', 'その他（名前を入力）']]));
 $('seed').value = 101;
+fillSelect($('genBars'), Array.from({ length: E.MAX_BARS / 4 }, (_, i) => [(i + 1) * 4, `${(i + 1) * 4}小節`]));
+$('genBars').value = 8;
+$('genre').value = 'basic';
+fillStyles();
 $('style').value = 'basic_calm';
 applyStyle();
 doGenerate();

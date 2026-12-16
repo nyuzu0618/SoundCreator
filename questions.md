@@ -83,3 +83,9 @@ Claude Code が、今は答えがなくても進められる質問をここに�
 - 選択肢：変えてよい（おすすめ）/ 古い呼び方も残す（engine.js は変えない）/ 止める
 - 仮の判断：変えてよい（kit_chip の音は1サンプルも変えない）
 - 回答：変えてよい
+
+## Q13（チケット：05_03）
+- 質問：styles.js に listStyles() が無い（クラス図にだけある）。対象ファイルは HTML だけだが、どうするか？
+- 選択肢：styles.js に足す（おすすめ）/ HTML の中だけで作る / 止めて Chat で決める
+- 仮の判断：styles.js に listStyles(genre)・listGenres()・GENRE_NAMES を足し、engine.js の公開 API にも出す
+- 回答：styles.js に足す
