@@ -46,11 +46,31 @@
 	#keys { position: sticky; left: 0; z-index: 2; background: var(--panel); }
 	#toast { position: fixed; right: 16px; bottom: 16px; background: var(--accent); color: #111; padding: 10px 16px; border-radius: 8px; font-weight: bold; opacity: 0; transition: opacity .3s; pointer-events: none; max-width: 480px; }
 	#toast.show { opacity: 1; }
-	#se, #help { padding: 16px; gap: 16px; flex-wrap: wrap; align-content: flex-start; }
-	.secard { width: 360px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-	.secard h3 { margin: 0 0 6px; font-size: 15px; }
-	.secard .file { color: var(--muted); font-size: 12px; }
-	.secard textarea { width: 100%; height: 52px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: 12px monospace; }
+	#help { padding: 16px; gap: 16px; flex-wrap: wrap; align-content: flex-start; }
+	/* 効果音タブ */
+	#se { height: calc(100vh - 52px); }
+	.selist { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; margin-top: 6px; }
+	.seitem { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+	.seitem:hover { background: var(--panel2); }
+	.seitem.sel { background: var(--panel2); border-color: var(--accent2); }
+	.seitem .nm { flex: 1; }
+	.seitem .fn { font-size: 11px; color: var(--muted); }
+	.imp { font-size: 11px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); white-space: nowrap; }
+	.imp-small { color: #a0a8b8; } .imp-medium { color: var(--green); } .imp-large { color: var(--accent); } .imp-huge { color: var(--red); }
+	#seWave { width: 100%; height: 110px; display: block; background: var(--bg); border-bottom: 1px solid var(--line); }
+	#seLayers { flex: 1; display: flex; gap: 12px; padding: 12px; overflow: auto; align-items: flex-start; }
+	.layer { width: 390px; min-width: 390px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+	.layer h3 { margin: 0 0 4px; font-size: 15px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+	.layer details { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
+	.layer summary { cursor: pointer; color: var(--accent2); padding: 2px 0; }
+	.layer textarea { width: 100%; height: 52px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: 12px monospace; }
+	.layer .err { color: var(--red); }
+	.layer.add { display: flex; align-items: center; justify-content: center; min-height: 120px; width: 200px; min-width: 200px; border-style: dashed; }
+	.prm { display: grid; grid-template-columns: 1fr 130px 70px; gap: 4px; align-items: center; margin: 3px 0; font-size: 12px; }
+	.prm > span { color: var(--muted); }
+	.prm input[type=range] { width: 130px; }
+	.prm input[type=number] { width: 70px; }
+	.warn { color: var(--red); }
 	#help article { max-width: 900px; line-height: 1.8; }
 	#help h2 { color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
 	#help code { background: var(--panel2); padding: 1px 6px; border-radius: 4px; }
@@ -140,9 +160,71 @@
 
 <!-- ============================== 効果音 ============================== -->
 <main id="se">
-	<div style="width:100%" class="hint">ゲームの効果音を作ります。「音の並び」は <code>高さ(Hz):長さ(ミリ秒)</code> をカンマで区切って書きます（例：<code>880:60, 1320:110</code>）。
-		ドの高さは 523、レは 587、ミは 659、ソは 784、1オクターブ上のドは 1046 です。</div>
-	<div id="seList" style="display:flex; flex-wrap:wrap; gap:16px"></div>
+	<aside>
+		<section>
+			<h2>① プリセット（ジャンル別）</h2>
+			<label class="row"><span>ジャンル</span><select id="seGroup"></select></label>
+			<div class="selist" id="sePresetList"></div>
+			<div class="hint">クリックで読み込んで鳴らします。</div>
+		</section>
+
+		<section>
+			<h2>② おまかせ生成</h2>
+			<label class="row"><span>種類</span><select id="seKind"></select></label>
+			<label class="row"><span>重要度</span><select id="seGenImp"></select></label>
+			<label class="row"><span>シード（音の番号）</span><span><input type="number" id="seSeed" min="1" max="999999"> <button class="btn" id="seDice" title="ランダムな番号にする">🎲</button></span></label>
+			<button class="btn main wide" id="seGenerate">おまかせ生成</button>
+			<label class="row" style="margin-top:8px"><span>少し変える量</span><input type="range" id="seMutAmt" min="0.2" max="3" step="0.1" value="1"></label>
+			<button class="btn wide" id="seMutate">少し変える</button>
+		</section>
+
+		<section>
+			<h2>③ セット生成（対になる音）</h2>
+			<label class="row"><span>セット</span><select id="seSet"></select></label>
+			<button class="btn main wide" id="seGenSet">セット生成（②のシードで）</button>
+			<div class="selist" id="seSetList"></div>
+		</section>
+
+		<section>
+			<h2>④ 効果音の設定</h2>
+			<label class="row"><span>名前（ファイル名）</span><input type="text" id="seName" style="width:170px"></label>
+			<label class="row"><span>重要度</span><select id="seImp"></select></label>
+			<label class="row"><span>直前の間（ms）</span><input type="number" id="sePreGap" min="0" max="120" step="1"></label>
+			<label class="row"><span>最大音量</span><span><input type="range" id="sePeak" min="0.05" max="0.9" step="0.01" style="width:110px"> <span id="sePeakV"></span></span></label>
+			<label class="row"><span>ループする（環境音）</span><input type="checkbox" id="seLoop"></label>
+			<div class="hint" id="seImpInfo"></div>
+		</section>
+
+		<section>
+			<h2>⑤ 保存</h2>
+			<label class="row"><span>変化版の数</span><select id="seVarCount"></select></label>
+			<label class="row"><span>変化版のずらす量</span><input type="range" id="seVarAmt" min="0" max="3" step="0.1" value="1"></label>
+			<label class="row"><span>スロー版も書き出す</span><input type="checkbox" id="seSlow" checked></label>
+			<label class="row"><span>スロー版の速さ</span><span><input type="range" id="seSlowRate" min="0.5" max="0.8" step="0.05" style="width:110px"> <span id="seSlowRateV"></span></span></label>
+			<div class="hint" id="seFiles"></div>
+			<button class="btn main wide" id="seSaveWav">WAVで保存</button>
+			<button class="btn wide" id="seSaveJson">効果音データを保存（あとで編集できる）</button>
+			<button class="btn wide" id="seLoadJson">効果音データを読み込む</button>
+			<input type="file" id="seFileInput" accept=".json" style="display:none">
+			<div class="hint">ファイルが2つ以上のときは、ブラウザが「複数のファイルのダウンロード」を聞いてくることがあります。許可してください。</div>
+		</section>
+	</aside>
+
+	<div class="work">
+		<div class="transport">
+			<button class="btn main" id="sePlay">▶ 試聴</button>
+			<button class="btn" id="sePlaySlow">▶ スロー版</button>
+			<button class="btn" id="sePlayVars">▶ 変化版を順に</button>
+			<button class="btn" id="sePlayImp" title="②の種類とシードで、重要度を 小→中→大→特大 の順に続けて鳴らす">▶ 重要度の順に</button>
+			<button class="btn" id="sePlaySet" title="③のセットを続けて鳴らす">▶ セットを続けて</button>
+			<button class="btn" id="seStop">■ 停止</button>
+			<label><input type="checkbox" id="seAuto" checked> 変えたら鳴らす</label>
+			<button class="btn" id="seRevert" title="プリセット・おまかせ生成・読み込みをしたときの音に戻す">↶ 読み込んだときに戻す</button>
+		</div>
+		<div class="transport" style="padding:4px 12px"><span class="hint" id="seInfo"></span></div>
+		<canvas id="seWave"></canvas>
+		<div id="seLayers"></div>
+	</div>
 </main>
 
 <!-- ============================== 使い方 ============================== -->
@@ -566,56 +648,419 @@ $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 document.addEventListener('keydown', (ev) => {
 	if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+	// 効果音タブでは Space で効果音を鳴らす
+	if ($('se').classList.contains('on')) { if (ev.code === 'Space') { ev.preventDefault(); sePlay(); } return; }
 	if (ev.code === 'Space') { ev.preventDefault(); if (player.playing) player.stop(); else player.play(0); }
 	if (ev.ctrlKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); undo(); }
 	if (ev.ctrlKey && ev.key.toLowerCase() === 'y') { ev.preventDefault(); redo(); }
 });
 
-// ------------------------------------------------------------ 効果音
-function parseNotes(text) {
-	const out = [];
-	for (const part of text.split(/[,、\n]/)) {
-		const m = part.trim().match(/^(\d+(?:\.\d+)?)\s*[:：]\s*(\d+)$/);
-		if (m) out.push([Number(m[1]), Number(m[2])]);
-		else if (part.trim()) throw new Error('「' + part.trim() + '」の書き方が違います（例 880:60）');
+// ------------------------------------------------------------ 効果音  spec_detail §13・§15
+const SX = E.Sfx;
+const SE_GAP = 0.5;      // 続けて鳴らすときの間（秒）。render_cli の「通し」と同じ
+const SE_VAR_GAP = 0.35; // 変化版を続けて鳴らすときの間（秒）
+const SE_LOG = { freq: 20, lpf: 20, hpf: 20 };  // 対数で動かす項目（Hz）：スライダーの下の端の値
+const SE_GROUPS = [...new Set(SX.PARAMS.map((p) => p[1]))];
+const seOpen = new Set(['音量の変化', '音の高さ']);  // 開いているまとまり（層を作り直しても保つ）
+let sfx = null;        // 今の効果音データ（normalize 済み。画面で直接書き換える）
+let sfxOrigin = '';    // 読み込んだときのデータ（JSON）。「読み込んだときに戻す」で使う
+let sfxSet = null;     // ③で作ったセット（効果音データの配列。key に セット:シード）
+let seMutN = 0;
+let seTimer = 0;
+
+// 効果音の再生（続けて鳴らす・ループ・止める）。AudioContext は BGM の player と共有
+const sePlayer = {
+	srcs: [],
+	stop() { for (const s of this.srcs) { try { s.stop(); } catch (e) { } s.disconnect(); } this.srcs = []; },
+	// 音声の配列を gap 秒あけて続けて鳴らす。loop なら止めるまでくり返す（1つのときだけ使う）
+	play(list, gap, loop) {
+		player.ensure();
+		const ctx = player.ctx;
+		if (ctx.state === 'suspended') ctx.resume();
+		this.stop();
+		let t = ctx.currentTime + 0.03;
+		for (const r of list) {
+			const b = ctx.createBuffer(2, r.left.length, r.sampleRate);
+			b.copyToChannel(r.left, 0); b.copyToChannel(r.right, 1);
+			const s = ctx.createBufferSource(); s.buffer = b; s.loop = !!loop;
+			s.connect(ctx.destination); s.start(t);
+			this.srcs.push(s);
+			t += b.duration + (gap || 0);
+		}
+	},
+};
+
+function impBadge(imp) { return `<span class="imp imp-${imp}">${SX.IMPORTANCE[imp].label}</span>`; }
+function impText(k) { const I = SX.IMPORTANCE[k]; return `${I.label}（${I.length[0]}〜${I.length[1]}ms）`; }
+function seCleanName(v) { return (v || '').trim().replace(/[\\/:*?"<>|\s]/g, '_') || SX.DEFAULT_SFX.name; }
+function seRound(v) { return Math.round(v * 1000) / 1000; }
+function seSeed() { return Math.min(999999, Math.max(1, Math.floor(Number($('seSeed').value) || 1))); }
+function seSlowAllowed() { return SX.IMPORTANCE[sfx.importance].slow && !sfx.loop; }
+function seSlowRate() { return Number($('seSlowRate').value); }
+function seTry(fn) { try { return fn(); } catch (e) { alert(e.message); return null; } }
+function seClearSel() { document.querySelectorAll('#se .seitem.sel').forEach((x) => x.classList.remove('sel')); }
+
+// 一覧（プリセット・セットの中身）。items：[{ label, data }]。クリックで読み込んで鳴らす
+function seFillList(box, items) {
+	box.innerHTML = '';
+	for (const it of items) {
+		const row = document.createElement('div');
+		row.className = 'seitem';
+		row.innerHTML = `${impBadge(it.data.importance)}<span class="nm"></span><span class="fn"></span>`;
+		row.querySelector('.nm').textContent = it.label;
+		row.querySelector('.fn').textContent = it.data.name + (it.data.loop ? '（ループ）' : '');
+		row.addEventListener('click', () => { seClearSel(); row.classList.add('sel'); seLoad(it.data, true); });
+		box.appendChild(row);
 	}
-	if (!out.length) throw new Error('音がありません');
-	return out;
 }
-function buildSeCards() {
-	const list = $('seList');
-	E.SE_PRESETS.forEach((preset) => {
-		const se = JSON.parse(JSON.stringify(preset));
-		const card = document.createElement('div');
-		card.className = 'secard';
-		card.innerHTML = `<h3>${se.label}</h3><div class="file">${se.file}.wav</div>
-			<label class="row"><span>音色</span><select class="w"></select></label>
-			<label class="row"><span>音の並び</span></label><textarea class="n"></textarea>
-			<label class="row"><span>音量</span><input type="range" class="v" min="0.05" max="1" step="0.05"></label>
-			<label class="row"><span>音の高さの変化</span><input type="range" class="sl" min="0.5" max="2" step="0.05"></label>
-			<label class="row"><span>ノイズ（ザラザラ感）</span><input type="range" class="nz" min="0" max="0.8" step="0.05"></label>
-			<div style="display:flex; gap:6px; margin-top:6px">
-				<button class="btn main p">▶ 試聴</button><button class="btn s">WAVで保存</button><button class="btn r">元に戻す</button>
-			</div>`;
-		const q = (c) => card.querySelector(c);
-		fillSelect(q('.w'), Object.entries(E.SE_WAVES));
-		const show = () => {
-			q('.w').value = se.wave; q('.n').value = se.notes.map(([f, ms]) => `${f}:${ms}`).join(', ');
-			q('.v').value = se.volume; q('.sl').value = se.slide; q('.nz').value = se.noise;
-		};
-		const read = () => {
-			se.wave = q('.w').value; se.notes = parseNotes(q('.n').value);
-			se.volume = Number(q('.v').value); se.slide = Number(q('.sl').value); se.noise = Number(q('.nz').value);
-		};
-		show();
-		q('.p').addEventListener('click', () => { try { read(); player.playBuffer(E.renderSe(se)); } catch (e) { alert(e.message); } });
-		q('.s').addEventListener('click', () => {
-			try { read(); const r = E.renderSe(se); download(se.file + '.wav', E.toWav(r.left, r.right), 'audio/wav'); toast(`${se.file}.wav を保存しました`); }
-			catch (e) { alert(e.message); }
+function seShowGroup() {
+	const g = SX.PRESET_GROUPS.find((x) => x.id === $('seGroup').value) || SX.PRESET_GROUPS[0];
+	seFillList($('sePresetList'), g.items);
+}
+
+// 効果音データを読み込む（プリセット・おまかせ生成・セット・ファイル）
+function seLoad(data, play) {
+	sfx = SX.normalize(JSON.parse(JSON.stringify(data)));
+	sfxOrigin = JSON.stringify(sfx);
+	seRefresh();
+	if (play) sePlay();
+}
+// ④の値をデータに合わせる
+function seRefreshSettings() {
+	$('seName').value = sfx.name;
+	$('seImp').value = sfx.importance;
+	$('sePreGap').value = sfx.preGap;
+	$('sePreGap').disabled = sfx.loop;
+	$('sePeak').value = sfx.peak; $('sePeakV').textContent = sfx.peak.toFixed(2);
+	$('seLoop').checked = sfx.loop;
+}
+function seRefresh() { seRefreshSettings(); seBuildLayers(); seUpdate(false); }
+
+// データを変えたあと：長さの表示・波形・書き出すファイルを直す。play なら（「変えたら鳴らす」のとき）鳴らす
+function seUpdate(play) {
+	clearTimeout(seTimer);
+	seTimer = setTimeout(() => {
+		let r;
+		try { r = SX.render(sfx); } catch (e) { $('seInfo').textContent = '鳴らせません：' + e.message; return; }
+		seDrawWave(r);
+		seShowInfo();
+		seShowFiles();
+		if (play && $('seAuto').checked) sePlay(r);
+	}, play ? 0 : 60);
+}
+function sePlay(r) {
+	r = r || seTry(() => SX.render(sfx));
+	if (!r) return;
+	sePlayer.play([r], 0, sfx.loop);
+	if (sfx.loop) toast('ループして鳴らしています（■ 停止で止まります）');
+}
+
+// ---- 層（まとまりごとに折りたたみ）
+function seSliderStep(key, min, max, unit) {
+	if (key === 'bits' || unit === 'ms' || unit.startsWith('ms（')) return 1;
+	return max - min <= 4 ? 0.01 : 0.1;
+}
+function seToSlider(key, min, max, v) {
+	if (!SE_LOG[key]) return v;
+	const lo = Math.max(min, SE_LOG[key]);
+	return v <= lo ? 0 : Math.log(v / lo) / Math.log(max / lo) * 1000;
+}
+function seFromSlider(key, min, max, t) {
+	if (!SE_LOG[key]) return t;
+	const lo = Math.max(min, SE_LOG[key]);
+	return t <= 0 ? min : Math.round(lo * Math.pow(max / lo, t / 1000));
+}
+function seBuildLayers() {
+	const box = $('seLayers');
+	box.innerHTML = '';
+	sfx.layers.forEach((l, i) => {
+		const el = document.createElement('div');
+		el.className = 'layer';
+		el.innerHTML = `<h3><span>層${i + 1}</span><button class="btn del" title="この層を消す">✕ 消す</button></h3>
+			<label class="row"><span>種類</span><select class="ty"></select></label>
+			<label class="row"><span>音のもと</span><select class="wv"></select></label>
+			<div class="nt"><div class="hint">音の並び：<code>高さHz:長さms</code> をカンマで区切る（例 880:60, 1320:110）</div><textarea class="nts"></textarea><div class="hint err"></div></div>`;
+		const q = (c) => el.querySelector(c);
+		fillSelect(q('.ty'), Object.entries(SX.LAYER_TYPES));
+		fillSelect(q('.wv'), Object.entries(SX.SOURCES));
+		q('.ty').value = l.type; q('.wv').value = l.wave;
+		q('.nt').style.display = l.type === 'seq' ? '' : 'none';
+		q('.nts').value = l.notes.map(([f, ms]) => `${seRound(f)}:${seRound(ms)}`).join(', ');
+		q('.del').disabled = sfx.layers.length <= 1;
+		q('.del').addEventListener('click', () => { sfx.layers.splice(i, 1); seBuildLayers(); seUpdate(true); });
+		q('.ty').addEventListener('change', () => {
+			l.type = q('.ty').value;
+			if (l.type === 'seq' && !l.notes.length) l.notes = [[Math.round(l.freq), Math.max(20, Math.round(l.sustain + l.decay))]];
+			seBuildLayers(); seUpdate(true);
 		});
-		q('.r').addEventListener('click', () => { Object.assign(se, JSON.parse(JSON.stringify(preset))); show(); });
-		list.appendChild(card);
+		q('.wv').addEventListener('change', () => { l.wave = q('.wv').value; seUpdate(true); });
+		q('.nts').addEventListener('change', () => {
+			try {
+				const notes = SX.parseNotes(q('.nts').value);
+				if (!notes.length) throw new Error('音がありません');
+				l.notes = notes; q('.err').textContent = ''; seUpdate(true);
+			} catch (e) { q('.err').textContent = e.message; }
+		});
+		for (const g of SE_GROUPS) {
+			const det = document.createElement('details');
+			det.dataset.g = g; det.open = seOpen.has(g);
+			det.innerHTML = `<summary>${g}</summary>`;
+			// 開け閉めはどの層も同じにする
+			det.addEventListener('toggle', () => {
+				if (det.open) seOpen.add(g); else seOpen.delete(g);
+				box.querySelectorAll('details').forEach((d) => { if (d.dataset.g === g && d.open !== det.open) d.open = det.open; });
+			});
+			for (const [key, grp, label, min, max, def, unit] of SX.PARAMS) {
+				if (grp !== g || (key === 'freq' && l.type === 'seq')) continue;  // 音の並びの高さは並びに書く
+				const row = document.createElement('div');
+				row.className = 'prm';
+				row.innerHTML = '<span></span><input type="range"><input type="number">';
+				const [lab, rg, nb] = row.children;
+				lab.textContent = label;
+				lab.title = `${key}${unit ? '（' + unit + '）' : ''}　範囲 ${min}〜${max}・既定 ${def}`;
+				const step = seSliderStep(key, min, max, unit);
+				if (SE_LOG[key]) { rg.min = 0; rg.max = 1000; rg.step = 1; } else { rg.min = min; rg.max = max; rg.step = step; }
+				nb.min = min; nb.max = max; nb.step = step;
+				const show = () => { rg.value = seToSlider(key, min, max, l[key]); nb.value = seRound(l[key]); };
+				show();
+				rg.addEventListener('input', () => { l[key] = seFromSlider(key, min, max, Number(rg.value)); nb.value = seRound(l[key]); seUpdate(false); });
+				rg.addEventListener('change', () => seUpdate(true));
+				nb.addEventListener('change', () => {
+					const v = Number(nb.value);
+					l[key] = Number.isFinite(v) && nb.value !== '' ? Math.min(max, Math.max(min, key === 'bits' ? Math.round(v) : v)) : def;
+					show(); seUpdate(true);
+				});
+				det.appendChild(row);
+			}
+			el.appendChild(det);
+		}
+		box.appendChild(el);
 	});
+	if (sfx.layers.length < SX.MAX_LAYERS) {
+		const add = document.createElement('div');
+		add.className = 'layer add';
+		add.innerHTML = `<button class="btn">＋ 層を足す（最大${SX.MAX_LAYERS}つ）</button>`;
+		add.querySelector('button').addEventListener('click', () => {
+			sfx.layers.push(SX.normalize({ layers: [SX.DEFAULT_LAYER] }).layers[0]);
+			seBuildLayers(); seUpdate(true);
+		});
+		box.appendChild(add);
+	}
+}
+
+// ---- 表示
+function seShowInfo() {
+	const I = SX.IMPORTANCE[sfx.importance];
+	const ms = Math.round(SX.soundMs(sfx)), n = sfx.layers.length;
+	const mark = (ok, s) => ok ? s : `<span class="warn">${s}（目安の外）</span>`;
+	const parts = [
+		mark(sfx.loop || (ms >= I.length[0] && ms <= I.length[1]), `長さ ${ms}ms`),
+		mark(n >= I.layers[0] && n <= I.layers[1], `層 ${n}`),
+		mark(sfx.loop || (sfx.preGap >= I.preGap[0] && sfx.preGap <= I.preGap[1]), `直前の間 ${sfx.preGap}ms`),
+		`最大音量 ${sfx.peak.toFixed(2)}`,
+	];
+	$('seInfo').innerHTML = parts.join('　') +
+		`　｜　重要度「${I.label}」の目安：長さ ${I.length[0]}〜${I.length[1]}ms・層 ${I.layers[0]}〜${I.layers[1]}・直前の間 ${I.preGap[0]}〜${I.preGap[1]}ms・余韻 ${I.tailLabel}` +
+		(sfx.loop ? `　｜　ループ（最後の ${SX.LOOP_FADE_MS}ms を頭に重ねてつなぐ）` : '');
+	$('seImpInfo').textContent = `「${I.label}」の例：${I.examples}。重要度を変えると、直前の間と最大音量はその既定値になります。`;
+}
+// 書き出すファイル：変化版（1個ならそのままの名前）＋スロー版（特大のとき）
+function seExportList() {
+	const n = Number($('seVarCount').value), amt = Number($('seVarAmt').value);
+	const list = SX.variations(sfx, n, amt).map((d) => ({ file: d.name + '.wav', render: () => SX.render(d) }));
+	if ($('seSlow').checked && seSlowAllowed()) {
+		const d = JSON.parse(JSON.stringify(sfx)), k = seSlowRate();
+		list.push({ file: d.name + '_slow.wav', render: () => SX.renderSlow(d, k) });
+	}
+	return list;
+}
+function seShowFiles() {
+	const allowed = seSlowAllowed(), slow = allowed && $('seSlow').checked;
+	$('seSlow').disabled = !allowed; $('seSlowRate').disabled = !allowed; $('sePlaySlow').disabled = !allowed;
+	$('seSlowRateV').textContent = '×' + seSlowRate().toFixed(2);
+	const n = Number($('seVarCount').value);
+	const names = [n === 1 ? sfx.name + '.wav' : `${sfx.name}_1.wav 〜 ${sfx.name}_${n}.wav`];
+	if (slow) names.push(sfx.name + '_slow.wav');
+	$('seFiles').textContent = `書き出すファイル（${n + (slow ? 1 : 0)}つ）：${names.join('、')}` +
+		(allowed ? '' : '。スロー版は重要度「特大」（ループしない音）のときだけです');
+}
+function seDrawWave(r) {
+	const cv = $('seWave'), dpr = window.devicePixelRatio || 1;
+	const W = cv.clientWidth, H = cv.clientHeight;
+	if (!W) return;  // 効果音タブが隠れているとき
+	cv.width = W * dpr; cv.height = H * dpr;
+	const g = cv.getContext('2d');
+	g.setTransform(dpr, 0, 0, dpr, 0, 0);
+	g.clearRect(0, 0, W, H);
+	const x = r.left, N = x.length, mid = H / 2;
+	const pre = Math.round(sfx.preGap * r.sampleRate / 1000);
+	g.fillStyle = 'rgba(255,176,32,0.15)'; g.fillRect(0, 0, pre / N * W, H);  // 直前の間
+	g.strokeStyle = '#3a4256'; g.beginPath(); g.moveTo(0, mid); g.lineTo(W, mid); g.stroke();
+	g.fillStyle = '#40d0ff';
+	for (let px = 0; px < W; px++) {
+		const a = Math.floor(px / W * N), b = Math.max(a + 1, Math.floor((px + 1) / W * N));
+		let lo = 0, hi = 0;
+		for (let i = a; i < b && i < N; i++) { const v = x[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+		g.fillRect(px, mid - hi * mid, 1, Math.max(1, (hi - lo) * mid));
+	}
+	g.fillStyle = '#8890a0'; g.font = '11px sans-serif';
+	g.fillText(`${Math.round(N / r.sampleRate * 1000)}ms` + (pre ? `（うち直前の間 ${sfx.preGap}ms）` : ''), 6, 14);
+}
+
+// ---- セット
+function seMakeSet() {
+	const id = $('seSet').value, seed = seSeed();
+	sfxSet = seTry(() => SX.generateSet(id, seed));
+	if (!sfxSet) return null;
+	sfxSet.key = id + ':' + seed;
+	seFillList($('seSetList'), sfxSet.map((d, i) => ({ label: SX.SETS[id].items[i].label, data: d })));
+	return sfxSet;
+}
+function sePlaySet() {
+	const id = $('seSet').value, seed = seSeed();
+	if (!sfxSet || sfxSet.key !== id + ':' + seed) { if (!seMakeSet()) return; }
+	const list = seTry(() => sfxSet.map((d) => SX.render(d)));
+	if (!list) return;
+	sePlayer.play(list, SE_GAP);
+	toast(`セット「${SX.SETS[id].label}」シード ${seed}：${SX.SETS[id].items.map((x) => x.label).join('→')}`);
+}
+
+// ---- はじめに（効果音タブ）
+function seInit() {
+	// ① プリセット：ジャンルごとにまとめる
+	const sel = $('seGroup');
+	for (const genre of [...new Set(SX.PRESET_GROUPS.map((g) => g.genre))]) {
+		const og = document.createElement('optgroup');
+		og.label = genre;
+		for (const g of SX.PRESET_GROUPS.filter((x) => x.genre === genre)) {
+			const o = document.createElement('option'); o.value = g.id; o.textContent = `${g.genre === g.label ? g.label : g.genre + '：' + g.label}（${g.items.length}）`; og.appendChild(o);
+		}
+		sel.appendChild(og);
+	}
+	sel.addEventListener('change', seShowGroup);
+	seShowGroup();
+
+	// ② おまかせ生成・少し変える
+	fillSelect($('seKind'), Object.entries(SX.KINDS).map(([k, v]) => [k, `${v.label}（${SX.IMPORTANCE[v.importance].label}）`]));
+	fillSelect($('seGenImp'), [['', '種類の既定']].concat(SX.IMPORTANCES.map((k) => [k, impText(k)])));
+	$('seSeed').value = SX.PRESET_SEED;
+	$('seDice').addEventListener('click', () => { $('seSeed').value = 1 + Math.floor(Math.random() * 999999); });
+	$('seGenerate').addEventListener('click', () => {
+		const d = seTry(() => SX.generate($('seKind').value, seSeed(), $('seGenImp').value || undefined));
+		if (!d) return;
+		seClearSel(); seLoad(d, true);
+		toast(`${d.name}（シード ${d.seed}・重要度「${SX.IMPORTANCE[d.importance].label}」）を作りました`);
+	});
+	$('seMutate').addEventListener('click', () => {
+		seMutN++;
+		const d = seTry(() => SX.mutate(sfx, (sfx.seed * 7919 + seMutN) >>> 0, Number($('seMutAmt').value)));
+		if (!d) return;
+		sfx = SX.normalize(d);  // 「読み込んだときに戻す」は少し変える前の音に戻る
+		seRefresh(); sePlay();
+	});
+
+	// ③ セット生成
+	fillSelect($('seSet'), Object.entries(SX.SETS).map(([k, v]) => [k, `${v.label}（${v.items.length}つ）`]));
+	$('seGenSet').addEventListener('click', () => {
+		if (!seMakeSet()) return;
+		seClearSel();
+		$('seSetList').firstChild.classList.add('sel');
+		seLoad(sfxSet[0], false);
+		sePlaySet();
+	});
+
+	// ④ 効果音の設定
+	fillSelect($('seImp'), SX.IMPORTANCES.map((k) => [k, impText(k)]));
+	$('seName').addEventListener('change', () => { sfx.name = seCleanName($('seName').value); $('seName').value = sfx.name; seShowFiles(); });
+	$('seImp').addEventListener('change', () => {
+		sfx.importance = $('seImp').value;
+		const I = SX.IMPORTANCE[sfx.importance];
+		sfx.preGap = sfx.loop ? 0 : I.preGapDef;
+		sfx.peak = I.peak;
+		seRefreshSettings(); seUpdate(true);
+	});
+	$('sePreGap').addEventListener('change', () => {
+		const v = Math.round(Number($('sePreGap').value));
+		sfx.preGap = sfx.loop ? 0 : Math.min(SX.MAX_PRE_GAP, Math.max(0, Number.isFinite(v) ? v : 0));
+		seRefreshSettings(); seUpdate(true);
+	});
+	$('sePeak').addEventListener('input', () => { sfx.peak = Number($('sePeak').value); $('sePeakV').textContent = sfx.peak.toFixed(2); seUpdate(false); });
+	$('sePeak').addEventListener('change', () => seUpdate(true));
+	$('seLoop').addEventListener('change', () => {
+		sfx.loop = $('seLoop').checked;
+		sfx.preGap = sfx.loop ? 0 : SX.IMPORTANCE[sfx.importance].preGapDef;
+		if (!sfx.loop) sePlayer.stop();
+		seRefreshSettings(); seUpdate(true);
+	});
+
+	// ⑤ 保存
+	fillSelect($('seVarCount'), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, n === 1 ? '1（そのまま）' : n + '個']));
+	$('seSlowRate').value = SX.SLOW_RATE.def;
+	for (const id of ['seVarCount', 'seVarAmt', 'seSlow', 'seSlowRate']) $(id).addEventListener('input', seShowFiles);
+	$('seSaveWav').addEventListener('click', () => {
+		const list = seTry(seExportList);
+		if (!list) return;
+		list.forEach((f, i) => setTimeout(() => {
+			const r = seTry(f.render);
+			if (r) download(f.file, E.toWav(r.left, r.right), 'audio/wav');
+		}, i * 400));
+		toast(list.length === 1 ? `${list[0].file} を保存しました` : `${list.length}つのファイル（${list[0].file} 〜 ${list[list.length - 1].file}）を保存します`);
+	});
+	$('seSaveJson').addEventListener('click', () => {
+		download(sfx.name + '.json', JSON.stringify(sfx, null, 1), 'application/json');
+		toast(`${sfx.name}.json（効果音データ）を保存しました`);
+	});
+	$('seLoadJson').addEventListener('click', () => $('seFileInput').click());
+	$('seFileInput').addEventListener('change', () => {
+		const f = $('seFileInput').files[0];
+		if (!f) return;
+		const reader = new FileReader();
+		reader.onload = () => {
+			try {
+				const raw = JSON.parse(reader.result);
+				const errs = SX.validate(raw);
+				if (errs.length) throw new Error(errs.join('\n'));
+				if (!SX.isLegacy(raw) && !raw.name) raw.name = seCleanName(f.name.replace(/\.json$/i, ''));
+				seClearSel(); seLoad(raw, true);
+				toast(`${f.name} を読み込みました`);
+			}
+			catch (e) { alert('読み込めませんでした：' + e.message); }
+			$('seFileInput').value = '';
+		};
+		reader.readAsText(f);
+	});
+
+	// 試聴
+	$('sePlay').addEventListener('click', () => sePlay());
+	$('sePlaySlow').addEventListener('click', () => {
+		if (!seSlowAllowed()) return;
+		const r = seTry(() => SX.renderSlow(sfx, seSlowRate()));
+		if (r) sePlayer.play([r]);
+	});
+	$('sePlayVars').addEventListener('click', () => {
+		const list = seTry(() => SX.variations(sfx, Number($('seVarCount').value), Number($('seVarAmt').value)).map((d) => SX.render(d)));
+		if (!list) return;
+		sePlayer.play(list, SE_VAR_GAP);
+		if (list.length === 1) toast('変化版の数が 1 です（⑤で数を変えられます）');
+	});
+	$('sePlayImp').addEventListener('click', () => {
+		const kind = $('seKind').value, seed = seSeed();
+		const list = seTry(() => SX.IMPORTANCES.map((imp) => SX.render(SX.generate(kind, seed, imp))));
+		if (!list) return;
+		sePlayer.play(list, SE_GAP);
+		toast(`「${SX.KINDS[kind].label}」シード ${seed}：小→中→大→特大`);
+	});
+	$('sePlaySet').addEventListener('click', sePlaySet);
+	$('seStop').addEventListener('click', () => sePlayer.stop());
+	$('seRevert').addEventListener('click', () => { sfx = SX.normalize(JSON.parse(sfxOrigin)); seRefresh(); sePlay(); });
+
+	// タブを開いたとき・窓の大きさが変わったときに波形を描き直す
+	document.querySelector('.tabs button[data-tab="se"]').addEventListener('click', () => setTimeout(() => seUpdate(false), 0));
+	window.addEventListener('resize', () => { if ($('se').classList.contains('on')) seUpdate(false); });
+
+	// 最初は ① の最初のプリセット
+	$('sePresetList').firstChild.classList.add('sel');
+	seLoad(SX.PRESET_GROUPS[0].items[0].data, false);
 }
 
 // ------------------------------------------------------------ はじめに
@@ -629,7 +1074,7 @@ $('style').value = 'basic_calm';
 applyStyle();
 doGenerate();
 undoStack = [];
-buildSeCards();
+seInit();
 </script>
 </body>
 </html>
