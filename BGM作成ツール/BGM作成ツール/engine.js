@@ -23,7 +23,7 @@
 })(typeof self !== 'undefined' ? self : this, function (Instruments, Composer, Styles, Sfx) {
 	'use strict';
 
-	const { SR, makeRng, WAVES, ENVS, DRUM_NAMES, midiToFreq, renderNote, renderDrum, Reverb } = Instruments;
+	const { SR, makeRng, WAVES, ENVS, DRUM_NAMES, midiToFreq, renderNote, renderDrum, KIT_IDS, kitNames, Reverb } = Instruments;
 	const TARGET_PEAK = 0.75;  // 書き出すときの最大音量（ゲームの効果音が聞こえるよう少し控えめ）
 
 	// ------------------------------------------------------------ 曲データ v2（docs/曲データ形式.md）
@@ -37,7 +37,8 @@
 	const BPM_RANGE = [30, 300];
 	// 今使える楽器ID（楽器の表 Instruments.INSTRUMENTS のうちドラム以外）とドラムキット（キット内の番号ごとの名前）
 	const INSTRUMENT_IDS = Object.keys(WAVES);
-	const KITS = { kit_chip: DRUM_NAMES };
+	const KITS = {};
+	for (const id of KIT_IDS) KITS[id] = kitNames(id);
 	const isKit = (id) => Object.prototype.hasOwnProperty.call(KITS, id);
 	const DEFAULT_SONG = {
 		name: '名前なし', kind: 'loop', bpm: 120, meter: '4/4', swing: 0, bars: 16, beats: null, introBars: 0, master: 0.9,
@@ -181,14 +182,14 @@
 			const outL = send > 0 ? partL : left, outR = send > 0 ? partR : right;
 			if (send > 0) { partL.fill(0); partR.fill(0); }
 			const kit = isKit(tr.instrument) ? KITS[tr.instrument] : null;
-			const out = { L: outL, R: outR, gain: tr.volume, pan: tr.pan };  // 楽器へ渡す出力先（パートの音量・左右）
+			const out = { L: outL, R: outR, gain: tr.volume, pan: tr.pan, rng: noise };  // 楽器へ渡す出力先（パートの音量・左右・ドラムのノイズ）
 			for (const n of tr.notes) {
 				if (n.s < fromStep || n.s >= toStep) continue;
 				const [ns, nl] = swingNote(song, n.s, n.l);  // 再生と書き出しだけ跳ねる（ピアノロールはそのまま）
 				const start = Math.round(ns * ss) - off;
 				const vel = n.v === undefined ? 1 : n.v;
 				if (kit) {
-					if (n.p >= 0 && n.p < kit.length) renderDrum(outL, outR, start, n.p, tr.volume * vel, tr.pan, noise);
+					if (n.p >= 0 && n.p < kit.length) renderDrum(out, start, tr.instrument, n.p, vel);
 				}
 				else {
 					let dur = Math.max(1, Math.round(nl * ss * 0.92));

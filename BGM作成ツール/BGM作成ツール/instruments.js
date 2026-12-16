@@ -93,6 +93,37 @@
 		{ id: 'pizzicato', label: 'ピチカート・琴', category: 'acoustic', method: 'ks',
 			params: { bright: 0.6, decay: 0.45, decayPitch: 0.4, pluck: 0.12, velBright: 0.6 },
 			range: [36, 96], env: { a: 0.001, d: 0, s: 1, r: 0.08 }, gain: 1.2 },
+		// ---- 生楽器風・重ねた波形（今の pad を一般化）。spread＝外側の本のずらし（セント）、spreadLow＝低音域でのずらしの倍率
+		// ストリングス：のこぎり波5本を ±10セント、2段のローパスで高い音を削る。遅い立ち上がり、遅れてビブラート
+		{ id: 'strings', label: 'ストリングス', category: 'acoustic', method: 'stack',
+			params: { wave: 'saw', voices: 5, spread: 10, center: 2, spreadLow: 0.4, randPhase: true, lpMul: 4, lpMin: 1400, lpMax: 5000, lpPoles: 2, velBright: 0.5,
+				vibRate: 5.2, vibDepth: 0.0035, vibDelay: 0.4 },
+			range: [36, 96], env: { a: 0.12, d: 0.3, s: 0.85, r: 0.35 }, gain: 1.6 },
+		// パッド：ストリングスよりやわらか。3本・ずらし少なめ、フィルターを閉じ気味、とても遅い立ち上がり
+		{ id: 'synthpad', label: 'パッド', category: 'acoustic', method: 'stack',
+			params: { wave: 'saw', voices: 3, spread: 7, center: 1.5, spreadLow: 0.5, randPhase: true, lpMul: 2, lpMin: 500, lpMax: 2000, lpPoles: 2, velBright: 0.3,
+				vibRate: 4.5, vibDepth: 0.002, vibDelay: 0.6 },
+			range: [36, 88], env: { a: 0.35, d: 0.5, s: 0.8, r: 0.8 }, gain: 1.7 },
+		// 合唱風：細い矩形波3本を重ね、「アー」の母音に近い3つの帯域（700・1150・2600Hz）で中域を強める
+		{ id: 'choir', label: '合唱風', category: 'acoustic', method: 'stack',
+			params: { wave: 'pulse', duty: 0.2, voices: 3, spread: 8, center: 2, spreadLow: 0.5, randPhase: true, lpMul: 6, lpMin: 1500, lpMax: 6000, velBright: 0.4,
+				formants: [[700, 0.75, 1.0], [1150, 0.75, 0.7], [2600, 0.7, 0.35]], formantDry: 0.3, vibRate: 5, vibDepth: 0.003, vibDelay: 0.3 },
+			range: [48, 84], env: { a: 0.18, d: 0.3, s: 0.85, r: 0.4 }, gain: 0.7 },
+		// ---- 生楽器風・加算合成
+		// オルガン：1・2・3・4・6・8 倍のサイン波を重ねる。音量ほぼ一定、立ち上がりに小さなクリック
+		{ id: 'organ', label: 'オルガン', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3, 4, 6, 8], amps: [1, 0.8, 0.5, 0.35, 0.25, 0.2], velBright: 0, noise: 0.08, noiseDecay: 0.004, noiseMul: 6, noiseRes: 0.2 },
+			range: [36, 96], env: { a: 0.008, d: 0, s: 1, r: 0.06 }, gain: 1.0 },
+		// フルート：サイン波（少しの倍音）＋立ち上がりの息のノイズ（少し残る）＋遅れてくるビブラート
+		{ id: 'flute', label: 'フルート・オカリナ', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3, 4], amps: [1, 0.22, 0.07, 0.03], velBright: 0.5, noise: 0.5, noiseDecay: 0.05, noiseSus: 0.05, noiseMul: 1.5, noiseRes: 0.6,
+				vibRate: 5, vibDepth: 0.004, vibDelay: 0.3 },
+			range: [60, 96], env: { a: 0.04, d: 0.1, s: 0.9, r: 0.12 }, gain: 0.8 },
+		// ピアノ風：倍音を少し高くずらした加算＋ハンマーのノイズ。高い音ほど・上の倍音ほど減衰が速い（声の中で減らすので音量のエンベロープは一定）
+		{ id: 'pianolike', label: 'ピアノ風', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3, 4, 5, 6, 7, 8], amps: [1, 0.5, 0.32, 0.22, 0.15, 0.1, 0.07, 0.05], inharm: 0.0004, decay: 3.5, decayPitch: 0.7, partialDecay: 0.35,
+				velBright: 0.6, noise: 0.4, noiseDecay: 0.006, noiseMul: 4, noiseMax: 6000, noiseRes: 0.3 },
+			range: [28, 100], env: { a: 0.001, d: 0, s: 1, r: 0.18 }, gain: 1.3 },
 	];
 	const INSTRUMENT_MAP = {};
 	for (const d of INSTRUMENTS) INSTRUMENT_MAP[d.id] = d;
@@ -133,22 +164,102 @@
 				default: return () => { const v = Math.sin(2 * Math.PI * ph); adv(); return v; };
 			}
 		},
-		// 重ねた波形：detune の倍率ごとにのこぎり波を重ね、1次ローパスをかける。強さで遮断を開ける
-		stack(p, freq, vel) {
+		// 重ねた波形：何本かの波形（wave：saw／pulse＋duty）を少しずつずらして重ね、ローパスをかける。強さで遮断を開ける。
+		// ずらし方：detune（倍率の並び。今の pad）か、voices 本を ±spread セントに等間隔（低音域ほど少なく：MIDI 36 で spreadLow 倍、60 から上は 1 倍）。
+		// ローパス：遮断＝高さ×lpMul（lpMin～lpMax）、lpPoles 本（1 か 2）。randPhase：各本の始まりの位相をシードで散らす。
+		// center：真ん中の本の重み（奇数本のとき。既定 1）。formants：[[中心 Hz, 共鳴 0～1, 量], …] の帯域を足して中域を強める（formantDry＝もとの音の量）。vibRate・vibDepth・vibDelay は FM と同じ
+		stack(p, freq, vel, seed) {
 			const dt = freq / SR;
-			const mul = p.detune;
+			let mul = p.detune;
+			if (!mul) {
+				const nv = Math.max(1, p.voices || 1);
+				const m = 69 + 12 * Math.log2(freq / 440);
+				const low = p.spreadLow === undefined ? 1 : p.spreadLow;
+				const sp = (p.spread || 0) * (m >= 60 ? 1 : m <= 36 ? low : low + (1 - low) * (m - 36) / 24);
+				mul = [];
+				for (let k = 0; k < nv; k++) mul.push(nv === 1 ? 1 : Math.pow(2, sp * (2 * k / (nv - 1) - 1) / 1200));
+			}
 			const n = mul.length;
 			const ph = new Float64Array(n);
+			if (p.randPhase) { const rng = makeRng(seed); for (let k = 0; k < n; k++) ph[k] = rng(); }
 			const dts = mul.map((m) => (m === 1 ? dt : dt * m));
-			const lpK = 1 - Math.exp(-2 * Math.PI * Math.min(p.lpMax, freq * p.lpMul * brightness(p.velBright, vel)) / SR);
-			let lp = 0;
+			const fc = Math.max(p.lpMin || 0, Math.min(p.lpMax, freq * p.lpMul * brightness(p.velBright, vel)));
+			const lpK = 1 - Math.exp(-2 * Math.PI * fc / SR);
+			const poles = p.lpPoles || 1;
+			const pulse = p.wave === 'pulse', duty = p.duty || 0.5;
+			const vib = p.vibRate ? 2 * Math.PI * p.vibRate / SR : 0, vibDepth = p.vibDepth || 0, vibDelay = p.vibDelay || 0;
+			const fms = p.formants || null;
+			const svfs = fms ? fms.map(() => makeSvf()) : null;
+			const dry = p.formantDry === undefined ? 1 : p.formantDry;
+			const ci = p.center && n % 2 ? (n - 1) / 2 : -1, cExtra = ci >= 0 ? p.center - 1 : 0;  // 真ん中の本の重み（音の高さがはっきりする）
+			const norm = 1 / (n + cExtra);
+			let lp = 0, lp2 = 0, i = 0;
 			return () => {
-				let v = oscSaw(ph[0], dts[0]);
-				for (let k = 1; k < n; k++) v += oscSaw(ph[k], dts[k]);
-				v *= 1 / n;
+				let v = pulse ? oscPulse(ph[0], dts[0], duty) : oscSaw(ph[0], dts[0]);
+				for (let k = 1; k < n; k++) v += pulse ? oscPulse(ph[k], dts[k], duty) : oscSaw(ph[k], dts[k]);
+				if (cExtra) v += cExtra * (pulse ? oscPulse(ph[ci], dts[ci], duty) : oscSaw(ph[ci], dts[ci]));
+				v *= norm;
 				lp += (v - lp) * lpK;
-				for (let k = 0; k < n; k++) { ph[k] += dts[k]; if (ph[k] >= 1) ph[k] -= 1; }
-				return lp;
+				let y = lp;
+				if (poles > 1) { lp2 += (lp - lp2) * lpK; y = lp2; }
+				if (fms) {
+					let f = y * dry;
+					for (let q = 0; q < fms.length; q++) {
+						const res = fms[q][1];
+						f += svfs[q].step(y, fms[q][0], res).bp * (2 - 1.96 * res) * fms[q][2];  // 帯域の真ん中を 1 倍にそろえて量をかける
+					}
+					y = f;
+				}
+				if (vib) {
+					const t = i++ / SR;
+					const kv = t > vibDelay ? 1 + vibDepth * Math.min(1, (t - vibDelay) * 2) * Math.sin(vib * i) : 1;
+					for (let k = 0; k < n; k++) { ph[k] += dts[k] * kv; if (ph[k] >= 1) ph[k] -= 1; }
+				} else {
+					for (let k = 0; k < n; k++) { ph[k] += dts[k]; if (ph[k] >= 1) ph[k] -= 1; }
+				}
+				return y;
+			};
+		},
+		// 加算合成：倍音のサイン波（harm＝高さの倍率、amps＝量）を重ねる。強さが弱いほど上の倍音を減らす（velBright）。
+		// inharm：倍音を少し高くずらす（ピアノ風。n 倍 → n×√(1＋inharm×n²)）。
+		// decay：C4 で 1/1000 になる秒数（0 で減衰しない）、decayPitch：高い音ほど速く、partialDecay：上の倍音ほど速く。
+		// noise：ノイズ（ハンマー・息）。量 noise、時定数 noiseDecay 秒で noiseSus まで減る。帯域の中心＝高さ×noiseMul（noiseMax まで）、共鳴 noiseRes。
+		// vibRate・vibDepth・vibDelay は FM と同じ。ナイキストに近い倍音は鳴らさない
+		additive(p, freq, vel, seed) {
+			const bright = brightness(p.velBright, vel);
+			const B = p.inharm || 0;
+			const rs = [], as = [], ks = [];
+			const t60 = p.decay ? p.decay * Math.pow(261.63 / freq, p.decayPitch || 0) : 0;
+			let sum = 0;
+			for (let q = 0; q < p.harm.length; q++) {
+				const h = p.harm[q];
+				const r = B ? h * Math.sqrt(1 + B * h * h) : h;
+				if (freq * r > SR * 0.42) continue;
+				const amp = p.amps[q] * (h > 1 ? Math.pow(bright, (h - 1) * 0.5) : 1);
+				rs.push(r * freq / SR); as.push(amp); sum += p.amps[q];
+				ks.push(t60 ? Math.exp(-6.9078 * (1 + (p.partialDecay || 0) * (h - 1)) / (t60 * SR)) : 1);  // 1サンプルごとにかける倍率（その秒数で 1/1000）
+			}
+			const np = rs.length;
+			for (let q = 0; q < np; q++) as[q] /= sum || 1;
+			const ph = new Float64Array(np);
+			const noise = p.noise || 0, nSus = p.noiseSus || 0, nDecay = Math.max(1e-4, p.noiseDecay || 0.01);
+			const nfc = Math.min(p.noiseMax || 8000, freq * (p.noiseMul || 1)), nRes = p.noiseRes || 0;
+			const svf = noise ? makeSvf() : null;
+			const rng = noise ? makeRng(seed) : null;
+			const vib = p.vibRate ? 2 * Math.PI * p.vibRate / SR : 0, vibDepth = p.vibDepth || 0, vibDelay = p.vibDelay || 0;
+			let i = 0;
+			return () => {
+				const t = i / SR;
+				let v = 0;
+				for (let q = 0; q < np; q++) { v += as[q] * Math.sin(2 * Math.PI * ph[q]); as[q] *= ks[q]; }
+				if (noise) {
+					const nl = nSus + (noise - nSus) * Math.exp(-t / nDecay);
+					v += svf.step(rng() * 2 - 1, nfc, nRes).bp * nl;
+				}
+				i++;
+				const kv = vib && t > vibDelay ? 1 + vibDepth * Math.min(1, (t - vibDelay) * 2) * Math.sin(vib * i) : 1;
+				for (let q = 0; q < np; q++) { ph[q] += rs[q] * kv; if (ph[q] >= 1) ph[q] -= 1; }
+				return v;
 			};
 		},
 		// Karplus-Strong：1周期ぶんのノイズを入れ、[a, 1-2a, a] のフィルター（遅延がちょうど1サンプル）を通して循環させる。
@@ -275,7 +386,165 @@
 		}
 	}
 
-	function renderDrum(outL, outR, start, type, gain, pan, rng) {
+	// ------------------------------------------------------------ ドラムキット（spec_detail §10）
+	// 音符の p＝キット内の番号（0～13）。キットはパートの instrument に kit_xxx で指定する
+	const KIT_NAMES = ['キック', 'スネア', 'クローズドハイハット', 'オープンハイハット', 'ロータム', 'ミッドタム', 'ハイタム',
+		'クラッシュシンバル', 'ライドシンバル', 'クラップ', 'リム', 'ティンパニ', 'シェイカー', 'ブラシのスネア'];
+	// 1音の作り方。len＝長さ（秒）。部品を足し合わせる（どれも省略できる）：
+	//   tones：[{ f（高さ Hz）, from（始まりの倍率。下がっていく）, sweep（下がる速さ）, decay（減る速さ 1/秒）, amp, wave（sine／tri／square）,
+	//            harm（[[倍率, 量], …] 同じ動きで重ねる倍音） }]
+	//   noise：{ amp, decay, attack（立ち上がり秒）, filter（hp1＝隣との差・hp・bp・lp）, fc, res, bursts（[秒, …] 短くくり返す。最後だけ decay で伸ばす）, burstDecay }
+	//   metal：{ amp, ratio（金属音の高さの倍率）, len（秒。省略で len）, hp（高い音だけ通す Hz） }
+	//   hp：全体にかける「高い音だけ通す」Hz（リム）
+	// 最後の 5ms で 0 にする（つなぎ目の音が出ない）
+	const TOM_F = [90, 135, 185];
+	const tomsOf = (fn) => TOM_F.map((f, k) => fn(f, k));
+	const DRUM_KITS = {
+		// 今の4音（0～3 は renderDrum の中の前と同じ計算）。4 からはノイズと矩形波
+		kit_chip: [null, null, null, null,
+			...tomsOf((f, k) => ({ len: 0.4 - 0.05 * k, tones: [{ f, from: 1.5, sweep: 25, decay: 10, amp: 0.35, wave: 'square' }] })),
+			{ len: 1.0, noise: { amp: 0.25, decay: 3, filter: 'hp1' } },
+			{ len: 0.6, noise: { amp: 0.15, decay: 8, filter: 'hp1' }, tones: [{ f: 1800, decay: 12, amp: 0.08, wave: 'square' }] },
+			{ len: 0.25, noise: { amp: 0.4, decay: 15, filter: 'hp1', bursts: [0, 0.01, 0.02], burstDecay: 300 } },
+			{ len: 0.06, tones: [{ f: 455, decay: 70, amp: 0.25, wave: 'square' }, { f: 1667, decay: 90, amp: 0.15, wave: 'square' }] },
+			{ len: 1.2, tones: [{ f: 90, from: 1.06, sweep: 8, decay: 3, amp: 0.8, wave: 'tri' }] },
+			{ len: 0.1, noise: { amp: 0.25, decay: 40, attack: 0.008, filter: 'hp1' } },
+			{ len: 0.45, noise: { amp: 0.2, decay: 7, attack: 0.015, filter: 'hp1' } },
+		],
+		// 生ドラム風
+		kit_standard: [
+			{ len: 0.45, tones: [{ f: 52, from: 2.8, sweep: 30, decay: 7, amp: 1 }], noise: { amp: 0.15, decay: 120, filter: 'bp', fc: 3000, res: 0.2 } },
+			{ len: 0.3, tones: [{ f: 180, from: 1.15, sweep: 20, decay: 25, amp: 0.4 }, { f: 330, decay: 35, amp: 0.15 }],
+				noise: { amp: 0.55, decay: 14, filter: 'hp', fc: 1500, res: 0.1 } },
+			{ len: 0.07, metal: { amp: 3.5, ratio: 1.6, hp: 7000 } },
+			{ len: 0.45, metal: { amp: 2.0, ratio: 1.6, hp: 6000 } },
+			...tomsOf((f, k) => ({ len: 0.55 - 0.05 * k, tones: [{ f, from: 1.6, sweep: 12, decay: 6 + 1.5 * k, amp: 0.8 }],
+				noise: { amp: 0.08, decay: 60, filter: 'bp', fc: f * 8, res: 0.3 } })),
+			{ len: 1.6, metal: { amp: 0.85, ratio: 1.3, hp: 5000 }, noise: { amp: 0.48, decay: 2.5, filter: 'hp', fc: 6000, res: 0.1 } },
+			{ len: 0.9, metal: { amp: 0.6, ratio: 1.1, hp: 3000 }, tones: [{ f: 3200, decay: 6, amp: 0.24 }] },
+			{ len: 0.3, noise: { amp: 1.3, decay: 12, filter: 'bp', fc: 1200, res: 0.4, bursts: [0, 0.01, 0.02, 0.03], burstDecay: 250 } },
+			{ len: 0.08, tones: [{ f: 455, decay: 60, amp: 0.4 }, { f: 1667, decay: 80, amp: 0.3 }], hp: 400 },
+			{ len: 1.6, tones: [{ f: 95, from: 1.08, sweep: 5, decay: 2.2, amp: 0.65, harm: [[1.5, 0.3], [1.99, 0.2], [2.44, 0.1]] }],
+				noise: { amp: 0.16, decay: 60, filter: 'bp', fc: 300, res: 0.2 } },
+			{ len: 0.12, noise: { amp: 0.4, decay: 30, attack: 0.01, filter: 'hp', fc: 7000, res: 0.1 } },
+			{ len: 0.5, noise: { amp: 0.35, decay: 6, attack: 0.015, filter: 'bp', fc: 3500, res: 0.2 } },
+		],
+		// TR-808 風：低く長いキック、金属音のハット、サイン波のタム
+		kit_electronic: [
+			{ len: 0.9, tones: [{ f: 45, from: 2.7, sweep: 18, decay: 3.5, amp: 1 }] },
+			{ len: 0.3, tones: [{ f: 180, decay: 20, amp: 0.35 }, { f: 330, decay: 22, amp: 0.2 }], noise: { amp: 0.5, decay: 20, filter: 'hp', fc: 2500, res: 0.1 } },
+			{ len: 0.05, metal: { amp: 3.8, ratio: 1.8, hp: 8000 } },
+			{ len: 0.35, metal: { amp: 2.2, ratio: 1.8, hp: 7000 } },
+			...tomsOf((f, k) => ({ len: 0.6 - 0.05 * k, tones: [{ f: f * 0.9, from: 1.3, sweep: 10, decay: 5, amp: 0.85 }] })),
+			{ len: 1.2, metal: { amp: 2.4, ratio: 1.5, hp: 6000 } },
+			{ len: 0.7, metal: { amp: 0.75, ratio: 1.2, hp: 4000 }, tones: [{ f: 3000, decay: 8, amp: 0.25 }] },
+			{ len: 0.3, noise: { amp: 1.4, decay: 9, filter: 'bp', fc: 1100, res: 0.5, bursts: [0, 0.012, 0.024, 0.036], burstDecay: 220 } },
+			{ len: 0.06, tones: [{ f: 455, decay: 90, amp: 0.45 }, { f: 1667, decay: 110, amp: 0.35 }], hp: 500 },
+			{ len: 1.4, tones: [{ f: 80, from: 1.15, sweep: 6, decay: 2.5, amp: 0.85, harm: [[2, 0.12]] }] },
+			{ len: 0.08, noise: { amp: 0.45, decay: 45, attack: 0.002, filter: 'hp', fc: 9000, res: 0.1 } },
+			{ len: 0.5, noise: { amp: 0.3, decay: 5, attack: 0.02, filter: 'bp', fc: 4000, res: 0.2 } },
+		],
+		// オーケストラ：大太鼓・小太鼓・合わせシンバル・ティンパニ（倍音を整えた低い音）など
+		kit_orchestral: [
+			{ len: 1.2, tones: [{ f: 55, from: 1.45, sweep: 8, decay: 3.5, amp: 0.9 }], noise: { amp: 0.3, decay: 8, filter: 'lp', fc: 200, res: 0.1 } },
+			{ len: 0.35, tones: [{ f: 220, decay: 30, amp: 0.25 }], noise: { amp: 0.55, decay: 10, filter: 'hp', fc: 1200, res: 0.1 } },
+			{ len: 0.08, metal: { amp: 3.0, ratio: 1.4, hp: 6000 } },
+			{ len: 0.8, metal: { amp: 1.6, ratio: 1.2, hp: 4000 } },
+			...tomsOf((f, k) => ({ len: 0.7 - 0.05 * k, tones: [{ f: f * 1.1, from: 1.15, sweep: 6, decay: 4.5, amp: 0.8, harm: [[1.5, 0.15]] }] })),
+			{ len: 2.4, metal: { amp: 0.52, ratio: 1.15, hp: 3500 }, noise: { amp: 0.45, decay: 1.5, filter: 'hp', fc: 5000, res: 0.1 } },
+			{ len: 1.2, metal: { amp: 0.7, ratio: 1.0, hp: 3000 }, tones: [{ f: 2500, decay: 5, amp: 0.22 }] },
+			{ len: 0.3, noise: { amp: 1.1, decay: 12, filter: 'bp', fc: 1300, res: 0.4, bursts: [0, 0.01, 0.02, 0.03], burstDecay: 250 } },
+			{ len: 0.12, tones: [{ f: 455, decay: 35, amp: 0.4 }, { f: 1667, decay: 50, amp: 0.25 }], hp: 350 },
+			{ len: 2.5, tones: [{ f: 98, from: 1.04, sweep: 6, decay: 1.5, amp: 0.5, harm: [[1.504, 0.5], [1.742, 0.25], [2.0, 0.2], [2.245, 0.1]] }],
+				noise: { amp: 0.16, decay: 50, filter: 'lp', fc: 400, res: 0.1 } },
+			{ len: 0.14, noise: { amp: 0.35, decay: 25, attack: 0.015, filter: 'hp', fc: 6000, res: 0.1 } },
+			{ len: 0.55, noise: { amp: 0.3, decay: 4, attack: 0.02, filter: 'bp', fc: 3000, res: 0.3 } },
+		],
+	};
+	const KIT_LABELS = { kit_chip: 'ドラム（チップ）', kit_standard: 'ドラム（生ドラム風）', kit_electronic: 'ドラム（電子・808風）', kit_orchestral: 'ドラム（オーケストラ）' };
+	for (const id of Object.keys(DRUM_KITS)) {
+		INSTRUMENTS.push({ id, label: KIT_LABELS[id], category: 'drum', method: 'kit', params: {}, range: [0, KIT_NAMES.length - 1], env: 'normal', gain: 1 });
+		INSTRUMENT_MAP[id] = INSTRUMENTS[INSTRUMENTS.length - 1];
+	}
+	// ピアノロール用の音の名前（キット内の番号の順）。キットでなければ null
+	function kitNames(kitId) { return DRUM_KITS[kitId] ? KIT_NAMES.slice() : null; }
+
+	// 1音を mono の配列に描く（spec は DRUM_KITS の1つ）
+	function drumVoice(spec, rng) {
+		const n = Math.max(1, Math.round(spec.len * SR));
+		const buf = new Float64Array(n);
+		for (const tn of spec.tones || []) {
+			const parts = [[1, 1]].concat(tn.harm || []);
+			const ph = new Float64Array(parts.length);
+			const from = tn.from || 1, sweep = tn.sweep || 0, wave = tn.wave || 'sine';
+			for (let i = 0; i < n; i++) {
+				const t = i / SR;
+				const f = tn.f * (from === 1 ? 1 : 1 + (from - 1) * Math.exp(-t * sweep));
+				const e = tn.amp * Math.exp(-t * tn.decay);
+				let v = 0;
+				for (let q = 0; q < parts.length; q++) {
+					const dt = Math.min(0.45, f * parts[q][0] / SR);
+					const x = ph[q];
+					const w = wave === 'square' ? oscPulse(x, dt, 0.5) : wave === 'tri' ? 4 * Math.abs(x - 0.5) - 1 : Math.sin(2 * Math.PI * x);
+					v += w * parts[q][1];
+					ph[q] = x + dt >= 1 ? x + dt - 1 : x + dt;
+				}
+				buf[i] += v * e;
+			}
+		}
+		const nz = spec.noise;
+		if (nz) {
+			const svf = nz.filter === 'hp1' ? null : makeSvf();
+			const bursts = nz.bursts || [0];
+			const last = bursts[bursts.length - 1];
+			let prev = 0;
+			for (let i = 0; i < n; i++) {
+				const t = i / SR;
+				let e = 0;
+				for (const o of bursts) if (t >= o) e = Math.max(e, Math.exp(-(t - o) * (o === last ? nz.decay : nz.burstDecay)));
+				if (nz.attack && t < nz.attack) e *= t / nz.attack;
+				const r = rng() * 2 - 1;
+				let v;
+				if (!svf) { v = r - prev; prev = r; }
+				else { const f = svf.step(r, nz.fc, nz.res || 0); v = nz.filter === 'lp' ? f.lp : nz.filter === 'bp' ? f.bp * (2 - 1.96 * (nz.res || 0)) : f.hp; }
+				buf[i] += v * e * nz.amp;
+			}
+		}
+		const mt = spec.metal;
+		if (mt) {
+			const m = Math.min(n, Math.round((mt.len || spec.len) * SR));
+			const tmp = new Float64Array(m);
+			metallic(tmp, 0, m, METAL_FREQS.map((f) => f * (mt.ratio || 1)), mt.amp);
+			const svf = mt.hp ? makeSvf() : null;
+			for (let i = 0; i < m; i++) buf[i] += svf ? svf.step(tmp[i], mt.hp, 0.1).hp : tmp[i];
+		}
+		if (spec.hp) { const svf = makeSvf(); for (let i = 0; i < n; i++) buf[i] = svf.step(buf[i], spec.hp, 0.1).hp; }
+		const fade = Math.min(n, Math.round(SR * 0.005));
+		for (let i = 0; i < fade; i++) buf[n - 1 - i] *= i / fade;
+		return buf;
+	}
+
+	// ドラムを1音鳴らす（ドラムの入口）。out は { L, R, gain（パートの音量）, pan, rng（あれば kit_chip の 1～3 のノイズに使う） }。
+	// kitId＝kit_xxx、index＝キット内の番号、vel＝強さ 0～1。曲の最後からはみ出した分は頭に回り込む
+	function renderDrum(out, start, kitId, index, vel) {
+		const kit = DRUM_KITS[kitId] || DRUM_KITS.kit_chip;
+		if (!(index >= 0 && index < kit.length)) return;
+		const gain = (out.gain === undefined ? 1 : out.gain) * (vel === undefined ? 1 : vel);
+		const pan = out.pan || 0;
+		const spec = kit[index];
+		if (!spec) { renderChipDrum(out.L, out.R, start, index, gain, pan, out.rng || makeRng(hash(kitId, index, start))); return; }
+		const buf = drumVoice(spec, makeRng(hash(kitId, index, start, vel)));
+		const L = out.L.length;
+		const gl = gain * Math.min(1, 1 - pan), gr = gain * Math.min(1, 1 + pan);
+		for (let i = 0; i < buf.length && i < L; i++) {
+			const idx = (start + i) % L;
+			out.L[idx] += buf[i] * gl;
+			out.R[idx] += buf[i] * gr;
+		}
+	}
+
+	// kit_chip の 0～3（前の renderDrum と同じ計算。basic_* の音を変えない）
+	function renderChipDrum(outL, outR, start, type, gain, pan, rng) {
 		const L = outL.length;
 		const len = Math.min(L, Math.round([0.35, 0.2, 0.05, 0.3][type] * SR));
 		const gl = gain * Math.min(1, 1 - pan), gr = gain * Math.min(1, 1 + pan);
@@ -424,7 +693,7 @@
 	return {
 		SR, makeRng, pick, hash,
 		INSTRUMENTS, getInstrument, WAVES, WAVE_GAIN, ENVS, DRUM_NAMES,
-		midiToFreq, oscPulse, oscSaw, renderNote, renderDrum, Reverb,
+		midiToFreq, oscPulse, oscSaw, renderNote, renderDrum, KIT_NAMES, KIT_IDS: Object.keys(DRUM_KITS), kitNames, Reverb,
 		makeSvf, METAL_FREQS, makeMetal, metallic,
 	};
 });
