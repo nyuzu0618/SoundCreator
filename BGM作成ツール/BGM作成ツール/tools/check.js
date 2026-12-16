@@ -10,14 +10,19 @@
  *   node tools/check.js set <セット> <シード> [--out フォルダ]       … セット生成（hit damage spell defeat）：重要度の順・作り分け（--out で WAV を書き出す）
  *   node tools/check.js slow <効果音データ.json> [倍率]            … スロー版（renderSlow。0.5〜0.8、既定 0.6）を調べる
  *   node tools/check.js preset <グループ|all> [--out フォルダ]      … ジャンル別のプリセット（rpg_battle など）を調べる（--out でグループごとのフォルダに WAV を書き出す）
+ *   node tools/check.js ref                                    … basic_* 9曲が 04_01 の前の WAV とサンプル単位で同じか（tools/samples/basic_ref.json）
+ *   node tools/check.js pitch <楽器ID|all>                      … A4（440Hz）を鳴らして音の高さが ±5セント以内か
+ *   node tools/check.js inst <楽器ID|acoustic|all>             … 楽器の試聴（tools/instrument_demo.js）：NaN なし・割れない・最後が無音へ＋音の高さ
  *   node tools/check.js all                                    … 下の TARGETS をまとめて調べる
  * 基準を外れたものがあれば終了コード 1。
  */
 'use strict';
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const E = require('../engine.js');
 const Sfx = require('../sfx.js');
+const InstDemo = require('./instrument_demo.js');
 
 const LIMIT_PEAK = 0.76;       // 最大音量の上限
 const LIMIT_LEVELS_SUM = 1.0;  // 強さレベル別の合計の上限（未満）
@@ -26,12 +31,19 @@ const JINGLE_END_MAX = 0.01;   // ジングルの最後のサンプルの上限
 const SLOW_RENDER_MS = 30000;  // 書き出し時間の目安
 const SFX_PEAK_LIMIT = 0.9;    // 効果音の最大音量の上限（重要度「特大」の目安）
 const SFX_PEAK_TOL = 0.002;    // 効果音の最大音量と peak のずれの許容
-const SFX_LOOP_MIN_MS = 1000;  // ループする効果音（ドローンなど）の長さの最小
+const SFX_LOOP_MIN_MS = 1000;
+const PITCH_CENTS = 5;        // 音の高さのずれの許容（セント）
+const INST_PEAK_LIMIT = 1.0;
+// 音の高さを調べない楽器と理由（もとの音を変えないため）
+const PITCH_SKIP = { pad: 'のこぎり波2本（1倍と 1.006倍）の重ね。強い方が +10セントに出る（04_01 の前と同じ音）' };   // 楽器の試聴の最大音量の上限（割れない）  // ループする効果音（ドローンなど）の長さの最小
 
 // all で調べる対象
 const TARGETS = [
 	// 02_08：基本スタイル3つ × シード 101～103（前の雰囲気 calm / bright / intense を移したもの）
 	...['basic_calm', 'basic_bright', 'basic_intense'].flatMap((id) => [101, 102, 103].map((seed) => ({ type: 'style', id, seed }))),
+	{ type: 'ref' },  // 04_01：楽器の仕組みを変えても basic_* の音が変わらない
+	{ type: 'inst', ids: 'acoustic' },  // 04_02～：生楽器風の試聴と音の高さ
+	{ type: 'pitch', ids: 'chip' },     // 04_02：チップ系の音の高さ
 	{ type: 'test', file: './test_chords.js' },  // 02_03：音階と和音進行
 	// 02_04：拍子とスウィング（sec＝ループの長さの秒数。BPM120・8小節）
 	{ type: 'song', file: path.join(__dirname, 'samples', 'meter_3_4.json'), sec: 12 },
@@ -91,6 +103,78 @@ function checkReverbZero(name, song) {
 	const ok = Buffer.from(E.toWav(a.left, a.right)).equals(Buffer.from(E.toWav(b.left, b.right)));
 	console.log(`${ok ? 'OK' : 'NG'} ${name}: リバーブ 0 なら送り量 0 と同じ音`);
 	return ok;
+}
+
+// basic_* 9曲を書き出し、変更前の WAV（SHA-256）と同じか。ハッシュが同じ＝全サンプルが同じ
+function checkRef() {
+	const ref = JSON.parse(fs.readFileSync(path.join(__dirname, 'samples', 'basic_ref.json'), 'utf8')).sha256;
+	let ok = true;
+	for (const key of Object.keys(ref)) {
+		const m = /^(.*)_(\d+)$/.exec(key);
+		const r = E.render(songFromStyle(m[1], m[2]));
+		const h = crypto.createHash('sha256').update(Buffer.from(E.toWav(r.left, r.right))).digest('hex');
+		const same = h === ref[key];
+		console.log(`${same ? 'OK' : 'NG'} ${m[1]} シード${m[2]}: 変更前の WAV と${same ? '一致' : '違う（音が変わった）'}`);
+		ok = same && ok;
+	}
+	return ok;
+}
+
+// ------------------------------------------------------------ 楽器
+// 音 midi（既定 A4）を 1.2 秒鳴らし、0.1～1.1 秒をハン窓で見て、その高さの ±60セントで一番強い周波数を探す。戻り値はずれ（セント）
+function measurePitch(id, midi) {
+	if (midi === undefined) midi = 69;
+	const f0 = 440 * Math.pow(2, (midi - 69) / 12);
+	const I = E.Instruments;
+	const N = Math.round(I.SR * 1.5);
+	const L = new Float32Array(N), R = new Float32Array(N);
+	I.renderNote({ L, R, gain: 0.5, pan: 0 }, 0, Math.round(I.SR * 1.2), midi, 0.8, id, null);
+	const a = Math.round(I.SR * 0.1), n = Math.round(I.SR * 1.0);
+	const x = new Float64Array(n);
+	for (let i = 0; i < n; i++) x[i] = (L[a + i] + R[a + i]) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));
+	let best = 0, bestC = 0;
+	for (let c = -60; c <= 60; c += 0.25) {
+		const w = 2 * Math.PI * f0 * Math.pow(2, c / 1200) / I.SR;
+		let re = 0, im = 0;
+		for (let i = 0; i < n; i++) { re += x[i] * Math.cos(w * i); im += x[i] * Math.sin(w * i); }
+		const m = re * re + im * im;
+		if (m > best) { best = m; bestC = c; }
+	}
+	return bestC;
+}
+
+// 弦（Karplus-Strong）は C2～C6、ほかは A4 で調べる
+const PITCH_NOTES = { ks: [36, 48, 60, 72, 84] };
+function checkPitch(id) {
+	if (PITCH_SKIP[id]) { console.log(`-- 音の高さ ${id}: 調べない（${PITCH_SKIP[id]}）`); return true; }
+	const midis = PITCH_NOTES[E.Instruments.getInstrument(id).method] || [69];
+	const cs = midis.map((m) => measurePitch(id, m));
+	const ok = cs.every((c) => Math.abs(c) <= PITCH_CENTS);
+	const txt = midis.map((m, k) => `${E.noteName(m)} ${cs[k] >= 0 ? '+' : ''}${cs[k].toFixed(2)}`).join('  ');
+	console.log(`${ok ? 'OK' : 'NG'} 音の高さ ${id}: ${txt}（セント。±${PITCH_CENTS} 以内）`);
+	return ok;
+}
+
+// 楽器の試聴を作って調べる：NaN なし・割れない・最後が無音へ・最後の 0.1 秒がほぼ無音（余韻が切れていない）
+function checkInstrument(id) {
+	const t0 = Date.now();
+	const a = InstDemo.demo(id);
+	let peak = 0, nan = 0, tail = 0;
+	const n = a.left.length, tailFrom = n - Math.round(E.SR * 0.1);
+	for (let i = 0; i < n; i++) {
+		const l = a.left[i], r = a.right[i];
+		if (!Number.isFinite(l) || !Number.isFinite(r)) { nan++; continue; }
+		peak = Math.max(peak, Math.abs(l), Math.abs(r));
+		if (i >= tailFrom) tail = Math.max(tail, Math.abs(l), Math.abs(r));
+	}
+	const errs = [];
+	if (nan) errs.push('NaN ' + nan);
+	if (peak > INST_PEAK_LIMIT) errs.push('割れる');
+	if (peak < 0.05) errs.push('小さすぎる');
+	if (tail > JINGLE_END_MAX) errs.push('最後が無音にならない');
+	const ok = !errs.length;
+	console.log(`${ok ? 'OK' : 'NG'} 楽器 ${id}（${E.Instruments.getInstrument(id).label}）: 最大音量 ${peak.toFixed(3)}  最後 ${tail.toFixed(4)}  書き出し ${Date.now() - t0}ms${errs.length ? '  ← ' + errs.join('・') : ''}`);
+	return checkPitch(id) && ok;
 }
 
 function renderSong(song, rate) {
@@ -502,6 +586,9 @@ function main(argv) {
 	if (cmd === 'sfx') return checkSfx(path.basename(args[0]), JSON.parse(fs.readFileSync(args[0], 'utf8')), out);
 	if (cmd === 'wav') return checkWav(args[0], kind);
 	if (cmd === 'levels') return checkLevels(args);
+	if (cmd === 'ref') return checkRef();
+	if (cmd === 'pitch') return InstDemo.idsOf(args[0]).reduce((ok, id) => checkPitch(id) && ok, true);
+	if (cmd === 'inst') return InstDemo.idsOf(args[0]).reduce((ok, id) => checkInstrument(id) && ok, true);
 	if (cmd === 'all') {
 		let ok = true;
 		for (const t of TARGETS) {
@@ -527,6 +614,9 @@ function main(argv) {
 			else if (t.type === 'importance') ok = checkImportance(t.name, t.files.map(readSfxFile)) && ok;
 			else if (t.type === 'sfxLegacy') for (const se of Sfx.PRESETS) ok = checkSfx(se.file + '（古い形）', se) && ok;
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
+			else if (t.type === 'ref') ok = checkRef() && ok;
+			else if (t.type === 'pitch') for (const id of InstDemo.idsOf(t.ids)) ok = checkPitch(id) && ok;
+			else if (t.type === 'inst') for (const id of InstDemo.idsOf(t.ids)) ok = checkInstrument(id) && ok;
 			else if (t.type === 'test') ok = require(t.file).run() && ok;
 			else if (t.type === 'reverb') {
 				const song = t.file ? JSON.parse(fs.readFileSync(t.file, 'utf8')) : E.generate({ style: t.style, seed: t.seed, key: 0, bars: t.bars });

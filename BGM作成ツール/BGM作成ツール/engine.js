@@ -23,7 +23,7 @@
 })(typeof self !== 'undefined' ? self : this, function (Instruments, Composer, Styles, Sfx) {
 	'use strict';
 
-	const { SR, makeRng, WAVES, WAVE_GAIN, ENVS, DRUM_NAMES, midiToFreq, renderTone, renderDrum, Reverb } = Instruments;
+	const { SR, makeRng, WAVES, ENVS, DRUM_NAMES, midiToFreq, renderNote, renderDrum, Reverb } = Instruments;
 	const TARGET_PEAK = 0.75;  // 書き出すときの最大音量（ゲームの効果音が聞こえるよう少し控えめ）
 
 	// ------------------------------------------------------------ 曲データ v2（docs/曲データ形式.md）
@@ -35,7 +35,7 @@
 	const MAX_PARTS = 8;
 	const MAX_BARS = 64;
 	const BPM_RANGE = [30, 300];
-	// 今使える楽器ID（チップ系8種類）とドラムキット（キット内の番号ごとの名前）。新しい楽器は区分03
+	// 今使える楽器ID（楽器の表 Instruments.INSTRUMENTS のうちドラム以外）とドラムキット（キット内の番号ごとの名前）
 	const INSTRUMENT_IDS = Object.keys(WAVES);
 	const KITS = { kit_chip: DRUM_NAMES };
 	const isKit = (id) => Object.prototype.hasOwnProperty.call(KITS, id);
@@ -181,7 +181,7 @@
 			const outL = send > 0 ? partL : left, outR = send > 0 ? partR : right;
 			if (send > 0) { partL.fill(0); partR.fill(0); }
 			const kit = isKit(tr.instrument) ? KITS[tr.instrument] : null;
-			const env = ENVS[tr.params.env] || ENVS.normal;
+			const out = { L: outL, R: outR, gain: tr.volume, pan: tr.pan };  // 楽器へ渡す出力先（パートの音量・左右）
 			for (const n of tr.notes) {
 				if (n.s < fromStep || n.s >= toStep) continue;
 				const [ns, nl] = swingNote(song, n.s, n.l);  // 再生と書き出しだけ跳ねる（ピアノロールはそのまま）
@@ -193,8 +193,7 @@
 				else {
 					let dur = Math.max(1, Math.round(nl * ss * 0.92));
 					if (!wrap) dur = Math.max(1, Math.min(dur, N - start));  // 区間の外へ伸びる音は区間の終わりで離す
-					renderTone(outL, outR, start, dur, midiToFreq(n.p), tr.instrument, env,
-						tr.volume * vel * (WAVE_GAIN[tr.instrument] || 0.5), tr.pan);
+					renderNote(out, start, dur, n.p, vel, tr.instrument, tr.params);
 				}
 			}
 			if (send > 0) {
@@ -332,7 +331,7 @@
 		STYLES: Styles.STYLES, getStyle: Styles.getStyle, SCALES: Composer.SCALES, SCALE_NAMES: Composer.SCALE_NAMES,
 		SE_WAVES: Sfx.WAVES, SE_PRESETS: Sfx.PRESETS,
 		noteName: Composer.noteName, midiToFreq, totalSteps, lengthSamples, lengthSeconds,
-		makeRng, render, renderHurry, renderTone, toWav,
+		makeRng, render, renderHurry, renderNote, toWav, INSTRUMENTS: Instruments.INSTRUMENTS,
 		normalizeSong, validateSong, stepsPerBar, METERS, meterInfo: Composer.meterInfo, swingNote, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS,
 		generate: Composer.generate, generateStyle: Composer.generateStyle, regeneratePart: Composer.regeneratePart, renderSe: Sfx.render,
 	};

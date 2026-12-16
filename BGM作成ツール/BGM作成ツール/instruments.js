@@ -30,18 +30,7 @@
 		return h >>> 0;
 	}
 
-	// ------------------------------------------------------------ 音色・音の長さ
-	const WAVES = {
-		square: '矩形波（ピコピコ）',
-		pulse25: '矩形波・細め',
-		pulse12: '矩形波・とても細い',
-		triangle: '三角波（やわらか）',
-		saw: 'のこぎり波（ギラギラ）',
-		sine: 'サイン波（まるい）',
-		pad: 'やわらかシンセ',
-		bell: 'ベル（きらきら）',
-	};
-	const WAVE_GAIN = { square: 0.45, pulse25: 0.45, pulse12: 0.45, triangle: 0.9, saw: 0.45, sine: 0.9, pad: 0.7, bell: 0.75 };
+	// ------------------------------------------------------------ 音の長さ（エンベロープ）
 	const ENVS = {
 		short: { label: '短く切れる', a: 0.002, d: 0.10, s: 0.0, r: 0.04 },
 		normal: { label: 'ふつう', a: 0.005, d: 0.15, s: 0.55, r: 0.08 },
@@ -51,6 +40,66 @@
 	const DRUM_NAMES = ['キック', 'スネア', 'ハイハット', 'オープンハイハット'];
 
 	function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+	// ------------------------------------------------------------ 楽器の表（spec_detail §9）
+	// id・label（名前）・category（chip / acoustic / drum）・method（osc / fm / ks / stack / additive / noise / kit）・
+	// params（方式ごとの既定値。パートの params で上書きできる）・range（音域 [低い MIDI, 高い MIDI]。生成器はこの中で作る。外の音も鳴らす）・
+	// env（既定のエンベロープ。ENVS の名前）・gain（楽器ごとの音量のそろえ）
+	// velBright：強さ（v）で明るさを変える量（0 で変えない。1 で v に比例）
+	const INSTRUMENTS = [
+		{ id: 'square', label: '矩形波（ピコピコ）', category: 'chip', method: 'osc', params: { wave: 'pulse', duty: 0.5 }, range: [36, 96], env: 'normal', gain: 0.45 },
+		{ id: 'pulse25', label: '矩形波・細め', category: 'chip', method: 'osc', params: { wave: 'pulse', duty: 0.25 }, range: [36, 96], env: 'normal', gain: 0.45 },
+		{ id: 'pulse12', label: '矩形波・とても細い', category: 'chip', method: 'osc', params: { wave: 'pulse', duty: 0.125 }, range: [36, 96], env: 'normal', gain: 0.45 },
+		{ id: 'triangle', label: '三角波（やわらか）', category: 'chip', method: 'osc', params: { wave: 'triangle' }, range: [24, 84], env: 'normal', gain: 0.9 },
+		{ id: 'saw', label: 'のこぎり波（ギラギラ）', category: 'chip', method: 'osc', params: { wave: 'saw' }, range: [36, 96], env: 'normal', gain: 0.45 },
+		{ id: 'sine', label: 'サイン波（まるい）', category: 'chip', method: 'osc', params: { wave: 'sine' }, range: [24, 96], env: 'normal', gain: 0.9 },
+		// 今の pad：ずらした2本ののこぎり波＋1次ローパス（遮断＝音の高さ×lpMul、上限 lpMax）
+		{ id: 'pad', label: 'やわらかシンセ', category: 'chip', method: 'stack', params: { wave: 'saw', detune: [1, 1.006], lpMul: 5, lpMax: 5000, velBright: 0 }, range: [36, 88], env: 'normal', gain: 0.7 },
+		// 今の bell：周波数比 3.5、深さ 1.6 を毎秒 7 の速さで減らす FM
+		{ id: 'bell', label: 'ベル（きらきら）', category: 'chip', method: 'fm', params: { ratio: 3.5, depth: 1.6, depthDecay: 7, velBright: 0 }, range: [48, 108], env: 'normal', gain: 0.75 },
+		// ---- 生楽器風・FM（spec_detail §9）。env はオブジェクト（exp＝減衰の時定数 秒。指数で s へ近づく）
+		// エレピ：比 1.003（整数から少しずらしてゆれる）の体＋比 14 の金属っぽいアタック（速く消える）
+		{ id: 'epiano', label: 'エレクトリックピアノ', category: 'acoustic', method: 'fm',
+			params: { ratio: 1.003, depth: 1.3, depthDecay: 1.5, depthFloor: 0.25, ratio2: 14, depth2: 1.8, depthDecay2: 30, velBright: 0.7 },
+			range: [40, 96], env: { a: 0.002, d: 0, s: 0, r: 0.25, exp: 1.2 }, gain: 0.8 },
+		// ブラス：比 1:1、深さを音量の形で動かす（大きいほど明るい）。立ち上がり遅め
+		{ id: 'brass', label: 'ブラス', category: 'acoustic', method: 'fm',
+			params: { ratio: 1, depth: 4.5, depthFollow: true, velBright: 0.6, vibRate: 5, vibDepth: 0.004, vibDelay: 0.35 },
+			range: [40, 84], env: { a: 0.05, d: 0.25, s: 0.75, r: 0.12 }, gain: 0.55 },
+		// 鐘・チャイム：整数でない比 5:7（1.4）、深さ 10 から減らす。長く減衰
+		{ id: 'tubularbell', label: '鐘・チャイム', category: 'acoustic', method: 'fm',
+			params: { ratio: 1.4, depth: 10, depthDecay: 1.2, depthFloor: 0.08, velBright: 0.5 },
+			range: [55, 96], env: { a: 0.001, d: 0, s: 0, r: 2.0, exp: 1.8 }, gain: 0.55 },
+		// マリンバ：整数比 4、弱い変調（速く消える）、打つような速い減衰
+		{ id: 'marimba', label: 'マリンバ・木琴', category: 'acoustic', method: 'fm',
+			params: { ratio: 4, depth: 1.2, depthDecay: 40, velBright: 0.6 },
+			range: [45, 96], env: { a: 0.001, d: 0, s: 0, r: 0.08, exp: 0.22 }, gain: 0.9 },
+		// ビブラフォン：マリンバより長い減衰＋音量を 5Hz で揺らす
+		{ id: 'vibraphone', label: 'ビブラフォン', category: 'acoustic', method: 'fm',
+			params: { ratio: 4, depth: 0.7, depthDecay: 12, velBright: 0.5, tremRate: 5, tremDepth: 0.35 },
+			range: [53, 89], env: { a: 0.001, d: 0, s: 0, r: 0.5, exp: 1.4 }, gain: 0.85 },
+		// クラリネット：比 4 で奇数倍音（1・3・5・7…）を強く。弱い変調、遅い立ち上がり、遅れてビブラート
+		{ id: 'clarinet', label: 'クラリネット・木管', category: 'acoustic', method: 'fm',
+			params: { ratio: 4, depth: 1.4, depthFollow: true, velBright: 0.5, vibRate: 5, vibDepth: 0.003, vibDelay: 0.4 },
+			range: [50, 91], env: { a: 0.06, d: 0.2, s: 0.85, r: 0.1 }, gain: 0.65 },
+		// ---- 生楽器風・Karplus-Strong（弦をはじく）。bright＝明るさ 0～1、decay＝C4 で音が 1/1000 になる秒数、
+		// decayPitch＝高さによる減衰の変え方（低いほど長く）、pluck＝はじく位置 0～0.5（0 で使わない）。音量のエンベロープは離すまで一定
+		{ id: 'guitar', label: 'ギター', category: 'acoustic', method: 'ks',
+			params: { bright: 0.55, decay: 2.4, decayPitch: 0.5, pluck: 0.18, velBright: 0.6 },
+			range: [40, 88], env: { a: 0.001, d: 0, s: 1, r: 0.12 }, gain: 1.1 },
+		{ id: 'harp', label: 'ハープ', category: 'acoustic', method: 'ks',
+			params: { bright: 0.75, decay: 3.2, decayPitch: 0.5, pluck: 0.3, soft: 0.006, velBright: 0.5 },
+			range: [24, 103], env: { a: 0.004, d: 0, s: 1, r: 0.6 }, gain: 1.5 },
+		{ id: 'pizzicato', label: 'ピチカート・琴', category: 'acoustic', method: 'ks',
+			params: { bright: 0.6, decay: 0.45, decayPitch: 0.4, pluck: 0.12, velBright: 0.6 },
+			range: [36, 96], env: { a: 0.001, d: 0, s: 1, r: 0.08 }, gain: 1.2 },
+	];
+	const INSTRUMENT_MAP = {};
+	for (const d of INSTRUMENTS) INSTRUMENT_MAP[d.id] = d;
+	function getInstrument(id) { return INSTRUMENT_MAP[id] || null; }
+	// 前からある名前（画面の選択肢・音量のそろえ）。表から作る
+	const WAVES = {}, WAVE_GAIN = {};
+	for (const d of INSTRUMENTS) if (d.category !== 'drum') { WAVES[d.id] = d.label; WAVE_GAIN[d.id] = d.gain; }
 
 	// ------------------------------------------------------------ 発音
 	// 帯域制限（ギザギザ音のノイズを減らす）
@@ -67,44 +116,159 @@
 	}
 	function oscSaw(ph, dt) { return 2 * ph - 1 - blep(ph, dt); }
 
-	// 1音を描く。曲の最後からはみ出した余韻は曲の頭に回り込ませるので、ループしてもつなぎ目が出ない
-	function renderTone(outL, outR, start, durSamples, freq, wave, env, gain, pan) {
+	// 強さで明るさを変える倍率。amount 0 なら 1（音は変わらない）
+	function brightness(amount, vel) { return amount ? 1 - amount + amount * vel : 1; }
+
+	// 方式ごとの「1音の声」を作る関数。(p＝合わせたパラメータ, freq, vel, seed) → 1サンプルごとに voice(t, e)（e＝音量のエンベロープ）を呼ぶと値を返す
+	const METHODS = {
+		// 1つの波形（チップ系）
+		osc(p, freq) {
+			const dt = freq / SR;
+			let ph = 0;
+			const adv = () => { ph += dt; if (ph >= 1) ph -= 1; };
+			switch (p.wave) {
+				case 'pulse': { const duty = p.duty; return () => { const v = oscPulse(ph, dt, duty); adv(); return v; }; }
+				case 'triangle': return () => { const v = 4 * Math.abs(ph - 0.5) - 1; adv(); return v; };
+				case 'saw': return () => { const v = oscSaw(ph, dt); adv(); return v; };
+				default: return () => { const v = Math.sin(2 * Math.PI * ph); adv(); return v; };
+			}
+		},
+		// 重ねた波形：detune の倍率ごとにのこぎり波を重ね、1次ローパスをかける。強さで遮断を開ける
+		stack(p, freq, vel) {
+			const dt = freq / SR;
+			const mul = p.detune;
+			const n = mul.length;
+			const ph = new Float64Array(n);
+			const dts = mul.map((m) => (m === 1 ? dt : dt * m));
+			const lpK = 1 - Math.exp(-2 * Math.PI * Math.min(p.lpMax, freq * p.lpMul * brightness(p.velBright, vel)) / SR);
+			let lp = 0;
+			return () => {
+				let v = oscSaw(ph[0], dts[0]);
+				for (let k = 1; k < n; k++) v += oscSaw(ph[k], dts[k]);
+				v *= 1 / n;
+				lp += (v - lp) * lpK;
+				for (let k = 0; k < n; k++) { ph[k] += dts[k]; if (ph[k] >= 1) ph[k] -= 1; }
+				return lp;
+			};
+		},
+		// Karplus-Strong：1周期ぶんのノイズを入れ、[a, 1-2a, a] のフィルター（遅延がちょうど1サンプル）を通して循環させる。
+		// 周期 P＝SR÷高さ の端数は線形補間で合わせる。減衰：高さ f の基本の音が decay×(261.6÷f)^decayPitch 秒で 1/1000 になるよう、
+		// 1周ごとの音量 g をフィルターの減り分も入れて決める（低い音ほど長く、速すぎない）。強さが強いほど明るい（ノイズとフィルターを開ける）
+		ks(p, freq, vel, seed) {
+			const P = SR / freq;
+			const Pi = Math.floor(P), fr = P - Pi;
+			const be = Math.min(1, Math.max(0, p.bright * brightness(p.velBright, vel)));
+			const a = 0.25 - 0.15 * be;  // フィルターの強さ（0.25 で一番暗い）
+			const w = 2 * Math.PI * freq / SR;
+			const hLoss = Math.abs(1 - 2 * a + 2 * a * Math.cos(w)) * Math.sqrt((1 - fr) * (1 - fr) + fr * fr + 2 * fr * (1 - fr) * Math.cos(w));
+			const t60 = p.decay * Math.pow(261.63 / freq, p.decayPitch || 0);
+			const g = Math.min(0.99999, Math.pow(10, -3 / (t60 * freq)) / hLoss);
+			// はじく音：シード付きのノイズ → 1次ローパス（明るさ）→ はじく位置のくし形 →（やわらかく）→ 平均を 0 に → 最大を 1 に
+			const rng = makeRng(seed);
+			const exLen = Math.max(2, Math.round(P));
+			const exc = new Float64Array(exLen);
+			const k = 0.12 + 0.88 * be;
+			let lp = 0, mean = 0;
+			for (let i = 0; i < exLen; i++) { lp += (rng() * 2 - 1 - lp) * k; exc[i] = lp; }
+			const pd = p.pluck ? Math.max(1, Math.round(exLen * p.pluck)) : 0;
+			if (pd) for (let i = exLen - 1; i >= pd; i--) exc[i] -= exc[i - pd];
+			const soft = p.soft ? Math.max(1, Math.round(p.soft * SR)) : 0;  // 入れ始めをやわらかく（ハープ）
+			if (soft) for (let i = 0; i < exLen && i < soft; i++) exc[i] *= i / soft;
+			for (let i = 0; i < exLen; i++) mean += exc[i];
+			mean /= exLen;  // 平均（直流）は循環で消えにくいので、やわらかくしたあとで引く
+			let pk = 0;
+			for (let i = 0; i < exLen; i++) { exc[i] -= mean; pk = Math.max(pk, Math.abs(exc[i])); }
+			if (pk > 0) for (let i = 0; i < exLen; i++) exc[i] /= pk;  // 最大を 1 にそろえる（音ごとの音量のばらつきを減らす）
+			const M = Pi + 4;
+			const h = new Float64Array(M);
+			let n = 0;
+			const y = (j) => (j < 0 ? 0 : h[j % M]);
+			return () => {
+				const b = n - Pi;  // y(n - P) ＝ (1-fr)・y[b] ＋ fr・y[b-1]
+				const d0 = (1 - fr) * y(b + 1) + fr * y(b);       // y(n - P + 1)
+				const d1 = (1 - fr) * y(b) + fr * y(b - 1);       // y(n - P)
+				const d2 = (1 - fr) * y(b - 1) + fr * y(b - 2);   // y(n - P - 1)
+				const v = (n < exLen ? exc[n] : 0) + g * (a * d0 + (1 - 2 * a) * d1 + a * d2);
+				h[n % M] = v;
+				n++;
+				return v;
+			};
+		},
+		// FM：キャリア（音の高さ）をモジュレーター（高さ×ratio）で揺らす。強さで深さを変える（velBright）。
+		// 深さのエンベロープ：depthDecay の速さで depth×depthFloor まで減る。depthFollow なら音量のエンベロープの形でも動く。
+		// 2つ目のモジュレーター（ratio2・depth2・depthDecay2）はキャリアへ並べて足す。
+		// tremRate・tremDepth：音量の揺れ。vibRate・vibDepth（高さの比）・vibDelay（秒）：遅れて始まるビブラート
+		fm(p, freq, vel) {
+			const dt = freq / SR;
+			const dm = dt * p.ratio;
+			const bright = brightness(p.velBright, vel);
+			const depth = p.depth * bright;
+			const decay = p.depthDecay || 0;
+			const floor = p.depthFloor || 0;
+			const follow = !!p.depthFollow;
+			const two = p.ratio2 !== undefined;
+			const dm2 = two ? dt * p.ratio2 : 0, depth2 = two ? p.depth2 * bright : 0, decay2 = p.depthDecay2 || 0;
+			const trem = p.tremRate ? 2 * Math.PI * p.tremRate / SR : 0, tremDepth = p.tremDepth || 0;
+			const vib = p.vibRate ? 2 * Math.PI * p.vibRate / SR : 0, vibDepth = p.vibDepth || 0, vibDelay = p.vibDelay || 0;
+			let ph = 0, pm = 0, pm2 = 0, i = 0;
+			return (_t, e) => {
+				const t = i++ / SR;
+				let d = floor ? depth * (floor + (1 - floor) * Math.exp(-t * decay)) : depth * Math.exp(-t * decay);
+				if (follow) d *= e;
+				let mod = d * Math.sin(2 * Math.PI * pm);
+				if (two) {
+					mod += depth2 * Math.exp(-t * decay2) * Math.sin(2 * Math.PI * pm2);
+					pm2 += dm2; if (pm2 >= 1) pm2 -= 1;
+				}
+				let v = Math.sin(2 * Math.PI * ph + mod);
+				if (trem) v *= 1 - tremDepth * (0.5 - 0.5 * Math.cos(trem * i));
+				let k = 1;
+				if (vib && t > vibDelay) k = 1 + vibDepth * Math.min(1, (t - vibDelay) * 2) * Math.sin(vib * i);
+				pm += dm * k; if (pm >= 1) pm -= 1;
+				ph += k === 1 ? dt : dt * k; if (ph >= 1) ph -= 1;
+				return v;
+			};
+		},
+	};
+
+	// 使うエンベロープ。チップ系はパートの env（ENVS の名前）。生楽器風は楽器の既定（パートの名前は使わない）。
+	// どちらも params.env にオブジェクト { a, d, s, r, exp } を書けば上書きできる
+	function envOf(def, penv) {
+		if (penv && typeof penv === 'object') return penv;
+		if (def.category === 'chip' && ENVS[penv]) return ENVS[penv];
+		return typeof def.env === 'object' ? def.env : (ENVS[def.env] || ENVS.normal);
+	}
+
+	// 1音を描く（楽器の入口）。out は { L, R, gain（パートの音量）, pan }。start・dur はサンプル数。vel は強さ 0～1。
+	// params はパートの params（env や方式のパラメータ）で、楽器の既定値を上書きする。
+	// 曲の最後からはみ出した余韻は曲の頭に回り込ませるので、ループしてもつなぎ目が出ない
+	function renderNote(out, start, dur, midi, vel, instId, params) {
+		const def = INSTRUMENT_MAP[instId] || INSTRUMENT_MAP.sine;
+		const p = params ? Object.assign({}, def.params, params) : def.params;
+		const env = envOf(def, p.env);
+		const freq = midiToFreq(midi);
+		const method = METHODS[def.method] || METHODS.osc;
+		const voice = method(p, freq, vel, hash(def.id, midi, start, vel));  // ノイズのシード：同じ曲なら同じ音
+		const gain = (out.gain === undefined ? 1 : out.gain) * vel * (INSTRUMENT_MAP[instId] ? def.gain : 0.5);
+		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0);
+	}
+
+	// 声 voice にエンベロープをかけて足す（前の renderTone と同じ計算）
+	function renderEnv(outL, outR, start, durSamples, voice, env, gain, pan) {
 		const L = outL.length;
 		const rel = Math.max(1, Math.round(env.r * SR));
 		const total = Math.min(durSamples + rel, L);
-		const dt = freq / SR;
 		const gl = gain * Math.min(1, 1 - pan), gr = gain * Math.min(1, 1 + pan);
 		const a = env.a, d = env.d, s = env.s;
-		const envAt = (t) => (t < a ? t / a : (t < a + d ? 1 - (1 - s) * (t - a) / d : s));
+		const ex = env.exp;  // あれば、立ち上がりのあと時定数 ex 秒で s へ指数で近づく（打楽器・弦の減衰）
+		const envAt = ex ? (t) => (t < a ? t / a : s + (1 - s) * Math.exp(-(t - a) / ex))
+			: (t) => (t < a ? t / a : (t < a + d ? 1 - (1 - s) * (t - a) / d : s));
 		const eOff = envAt(durSamples / SR);
-		const lpK = 1 - Math.exp(-2 * Math.PI * Math.min(5000, freq * 5) / SR);
-		let ph = 0, ph2 = 0, pm = 0, lp = 0;
 		for (let i = 0; i < total; i++) {
 			const t = i / SR;
 			const e = i < durSamples ? envAt(t) : eOff * (1 - (i - durSamples) / rel);
 			if (e < 1e-5 && t > a) break;
-			let v;
-			switch (wave) {
-				case 'square': v = oscPulse(ph, dt, 0.5); break;
-				case 'pulse25': v = oscPulse(ph, dt, 0.25); break;
-				case 'pulse12': v = oscPulse(ph, dt, 0.125); break;
-				case 'triangle': v = 4 * Math.abs(ph - 0.5) - 1; break;
-				case 'saw': v = oscSaw(ph, dt); break;
-				case 'pad': {
-					const v2 = oscSaw(ph2, dt * 1.006);
-					v = (oscSaw(ph, dt) + v2) * 0.5;
-					lp += (v - lp) * lpK;
-					v = lp;
-					ph2 += dt * 1.006; if (ph2 >= 1) ph2 -= 1;
-					break;
-				}
-				case 'bell':
-					v = Math.sin(2 * Math.PI * ph + 1.6 * Math.exp(-t * 7) * Math.sin(2 * Math.PI * pm));
-					pm += dt * 3.5; if (pm >= 1) pm -= 1;
-					break;
-				default: v = Math.sin(2 * Math.PI * ph); break;
-			}
-			ph += dt; if (ph >= 1) ph -= 1;
+			const v = voice(t, e);
 			const idx = (start + i) % L;
 			outL[idx] += v * e * gl;
 			outR[idx] += v * e * gr;
@@ -259,8 +423,8 @@
 
 	return {
 		SR, makeRng, pick, hash,
-		WAVES, WAVE_GAIN, ENVS, DRUM_NAMES,
-		midiToFreq, oscPulse, oscSaw, renderTone, renderDrum, Reverb,
+		INSTRUMENTS, getInstrument, WAVES, WAVE_GAIN, ENVS, DRUM_NAMES,
+		midiToFreq, oscPulse, oscSaw, renderNote, renderDrum, Reverb,
 		makeSvf, METAL_FREQS, makeMetal, metallic,
 	};
 });

@@ -1,0 +1,14 @@
+{
+	"note": "04_01 の前（renderTone のころ）の basic_* 16小節の WAV の SHA-256。楽器の仕組みを変えても音が変わらないかを見る",
+	"sha256": {
+		"basic_calm_101": "7db5e9ac72b7a3cd011f55cfd3c88253daf4d2638f304159fe482a98ec6b77e7",
+		"basic_calm_102": "30f4df6b1f1a7ebb2f97d1860efc34ea89d27640ea895ae370dada96780efef6",
+		"basic_calm_103": "63d840d4c49556bae5d9de094a2f6591602fd47cdad084cc25f0b4b0db6d2704",
+		"basic_bright_101": "d2d5faf91452559632aa8a9f1997290d49ae03b849de1732252e97e75d3fbe26",
+		"basic_bright_102": "ebfd0d4a2786758f930964630d7c613dd135ee8c9234821f29ca6d6683e0bafd",
+		"basic_bright_103": "8e22c1db7f9e677a004cb9a4288d66c5becf645297d913f6cde0baf5e09faa0e",
+		"basic_intense_101": "932d4ccb89e7a3b9041d409955f89375422406bba2fb35e3ad8ba793ea8704d7",
+		"basic_intense_102": "065db754c8917ec48aabadd2457d57f7292994983dcdcec65e7a08fd00821ad8",
+		"basic_intense_103": "6599568d2b254934dfb9a2102d1e6440880a0d5c21301ba2375ff19817b10726"
+	}
+}
