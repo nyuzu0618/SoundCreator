@@ -975,6 +975,150 @@
 			role: 'bass',
 			meters: { '4/4': { phrases: [[[[0, 8, 0]]], [[[0, 4, 0], [8, 8, 0]]]] } },
 		},
+
+		// ---------------------------------------- ホラー：探索（音を減らす。拍の頭を避けた長い音、休みの小節。ドラムなし）
+		// [] は音を出さない小節。ending（まとまりの最後の小節）は拍からずらした長い音1つ
+		melody_horror: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [
+						[[3, 9]], [[1, 5], [7, 9]], [[0, 6], [10, 6]], [[5, 11]], [], [[2, 3], [6, 10]], [[0, 10]], [],
+					],
+					ending: [[6, 10]],
+				},
+			},
+		},
+		// 金属的な響き：まとまりごとにまばらに1つ（[] は鳴らさない）
+		counter_horror: {
+			role: 'counter',
+			meters: { '4/4': { items: [[[9, 7]], [], [[13, 3]], [[5, 11]], []], ending: [[11, 5]] } },
+		},
+		// 不協和な和音を伸ばす。tie で同じ音は次の小節へつなぐ（解決しない持続音）
+		pad_horror: {
+			role: 'pad',
+			meters: { '4/4': { tie: true, items: [{ hits: [[0, 16]] }, { hits: [[4, 12]] }, { hits: [[0, 16]] }, { hits: [[7, 9]] }] } },
+		},
+		// 低いドローン：まとまりごとに主音からの音程を替える（三全音・短9度＝短2度の上・長7度・5度）
+		pad_horror_drone: {
+			role: 'pad',
+			meters: {
+				'4/4': {
+					tie: true, drone: [0, 6],
+					items: [{ hits: [[0, 16]], drone: [0, 6] }, { hits: [[0, 16]], drone: [0, 13] }, { hits: [[0, 16]], drone: [0, 11] }, { hits: [[0, 16]], drone: [0, 7] }],
+				},
+			},
+		},
+
+		// ---------------------------------------- ホラー：追跡（心拍の打楽器、拍をずらした金属音、低音のパルス）
+		melody_chase: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 3], [3, 3], [6, 2], [8, 6], [14, 2]], [[0, 6], [6, 6], [12, 4]],
+						[[2, 2], [4, 4], [10, 2], [12, 4]], [[0, 2], [2, 2], [4, 2], [6, 10]],
+					],
+					ending: [[0, 3], [3, 3], [6, 10]],
+				},
+			},
+		},
+		counter_chase: {
+			role: 'counter',
+			meters: { '4/4': { items: [[[3, 3], [11, 3]], [[6, 2], [14, 2]], [[10, 6]]], ending: [[3, 3], [7, 9]] } },
+		},
+		pad_chase: {
+			role: 'pad',
+			meters: { '4/4': { items: [{ hits: [[0, 16]] }, { hits: [[0, 8], [8, 8]] }] } },
+		},
+		// 8分のパルス、3＋3＋2 にずらしたもの、三全音（6）を混ぜたもの
+		bass_chase: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2, 0], [2, 2, 0], [4, 2, 0], [6, 2, 0], [8, 2, 0], [10, 2, 0], [12, 2, 0], [14, 2, 0]],
+						[[0, 3, 0], [3, 3, 0], [6, 2, 0], [8, 3, 0], [11, 3, 0], [14, 2, 0]],
+						[[0, 2, 0], [2, 2, 12], [4, 2, 0], [6, 2, 0], [8, 2, 0], [10, 2, 12], [12, 2, 0], [14, 2, 6]],
+					],
+				},
+			},
+		},
+		// 心拍：0 大太鼓を「ドッ・ドッ」と2つ。2つ目の組を拍の後ろへずらす型も。フィルは 11 ティンパニと 4 ロータム
+		perc_heart: {
+			role: 'perc',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 0, 0.8], [3, 0, 0.5], [8, 0, 0.8], [11, 0, 0.5]],
+						[[0, 0, 0.8], [3, 0, 0.5], [10, 0, 0.8], [13, 0, 0.5]],
+					],
+					fills: [[12, 11, 0.5], [14, 4, 0.4], [15, 4, 0.45]],
+				},
+			},
+		},
+		// 金属的な音を拍の後ろに：2 クローズドハイハット・8 ライド・10 リム
+		drums_chase_metal: {
+			role: 'drums',
+			meters: {
+				'4/4': {
+					items: [
+						[[3, 2, 0.35], [6, 2, 0.3], [11, 2, 0.35], [14, 2, 0.3]],
+						[[2, 10, 0.3], [7, 8, 0.3], [10, 10, 0.3], [15, 8, 0.25]],
+						[[3, 8, 0.3], [9, 8, 0.3], [13, 2, 0.3]],
+					],
+					fills: [[12, 10, 0.35], [13, 10, 0.3], [14, 10, 0.35], [15, 10, 0.4]],
+				},
+			},
+		},
+
+		// ---------------------------------------- ミステリー：推理（スウィング。跳ねは曲の swing で出すので、型は 8分を書く）
+		melody_deduce: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2], [2, 2], [4, 4], [10, 2], [12, 4]], [[2, 2], [4, 2], [6, 6], [12, 2], [14, 2]],
+						[[0, 6], [6, 2], [8, 2], [10, 6]], [[4, 2], [6, 2], [8, 8]],
+					],
+					ending: [[0, 4], [4, 2], [6, 10]],
+				},
+			},
+		},
+		// エレピの伴奏：拍の頭を外した短い和音
+		chord_deduce: {
+			role: 'chord',
+			meters: { '4/4': { items: [{ hits: [[0, 3], [6, 4]] }, { hits: [[2, 2], [8, 6]] }, { hits: [[4, 2], [10, 4]] }] } },
+		},
+		// ウッドベース風の4分の歩くベース。walk: 'down' で根音を前の根音以下に置く（進行の根音が半音ずつ下がると、ベースも半音で下がる）
+		bass_deduce: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					walk: 'down',
+					items: [
+						[[0, 4, 0], [4, 4, 3], [8, 4, 7], [12, 4, 5]],
+						[[0, 6, 0], [6, 2, 0], [8, 4, 7], [12, 4, 0]],
+						[[0, 4, 0], [4, 4, 7], [8, 4, 12], [12, 4, 7]],
+					],
+				},
+			},
+		},
+		// ブラシ風：13 ブラシのスネア・8 ライド・2 ハイハット（足）・0 キック（弱く）
+		drums_brush: {
+			role: 'drums',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 0, 0.3], [0, 13, 0.3], [4, 13, 0.4], [8, 13, 0.3], [12, 13, 0.4],
+							[0, 8, 0.3], [4, 8, 0.25], [6, 8, 0.2], [8, 8, 0.3], [12, 8, 0.25], [14, 8, 0.2], [4, 2, 0.2], [12, 2, 0.2]],
+						[[0, 0, 0.3], [4, 13, 0.4], [12, 13, 0.4],
+							[0, 8, 0.3], [4, 8, 0.25], [6, 8, 0.2], [8, 8, 0.3], [12, 8, 0.25], [14, 8, 0.2], [4, 2, 0.2], [12, 2, 0.2]],
+					],
+					fills: [[12, 13, 0.45], [13, 13, 0.3], [14, 13, 0.4], [15, 1, 0.25]],
+				},
+			},
+		},
 	};
 	// ドラムの小節の型ごとに、64小節（16ブロック）分の並びを作る。4小節目ごとにフィル（fills の最初のステップから先はキックだけ残す）
 	function fillEvery4(items, fills) {
@@ -1646,6 +1790,95 @@
 			levels: null,
 			bright: null,
 		},
+
+		// ---------------------------------------- ホラー
+		// 和音の種類 m2（短2度）・tt（三全音）・M7（長7度）・cl（クラスター）は spec_detail §4 に足したもの
+		// rests：まとまり（4小節）ごとに、3・4小節目のどちらかを休みにする（全パートの音を消す）。曲全体で1つ以上
+		{
+			id: 'hor_explore', genre: 'horror', label: 'ホラー：探索',
+			kind: 'loop', bpm: [50, 80], meters: ['4/4'], swing: 0,
+			scales: ['chromatic', 'phrygian'],
+			progressions: ['itt itt bIItt itt', 'icl icl bIIcl #IVtt', 'iM7 iM7 bIIm2 iM7', 'im2 #IVm2 im2 bVItt', 'itt bIIM7 itt icl', 'icl itt bVIM7 bIItt'],
+			form: 'through',
+			rests: { chance: 0.5, at: [2, 3], min: 1 },
+			parts: [
+				{ role: 'melody', patterns: 'melody_horror', range: [57, 76] },
+				{ role: 'counter', patterns: 'counter_horror', range: [69, 86], optional: true },
+				{ role: 'pad', patterns: 'pad_horror', range: [50, 64] },
+				{ role: 'pad', patterns: 'pad_horror_drone', range: [36, 47] },
+			],
+			palettes: {
+				// 生楽器風セット：単音のピアノ風・金属的な響き（鐘）・不協和な和音（ストリングス）・低いドローン（パッド）
+				acoustic: { melody: 'pianolike', counter: 'tubularbell', pad: 'strings', pad2: 'synthpad' },
+				chip: {
+					melody: { instrument: 'triangle', env: 'long' }, counter: { instrument: 'bell', env: 'long' },
+					pad: { instrument: 'pad', env: 'soft' }, pad2: { instrument: 'triangle', env: 'long' },
+				},
+			},
+			mix: {
+				melody: { volume: 0.38, reverbSend: 0.5 }, counter: { volume: 0.16, pan: 0.3, reverbSend: 0.6 },
+				pad: { volume: 0.12, pan: -0.15, reverbSend: 0.55 }, pad2: { volume: 0.24, reverbSend: 0.35 },
+			},
+			levels: null,
+			bright: null,
+		},
+		// 三全音（6半音）離れた和音を交互に：i と #iv（#IV）、bVI と II
+		{
+			id: 'hor_chase', genre: 'horror', label: 'ホラー：追跡',
+			kind: 'loop', bpm: [140, 170], meters: ['4/4'], swing: 0,
+			scales: ['minor', 'chromatic'],
+			progressions: ['i #iv i #iv', 'i i #iv #iv', 'i-#iv i-#iv i-#iv bVI-II', 'i #IV bVI II', 'itt #ivtt i #iv'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_chase', range: [62, 79] },
+				{ role: 'counter', patterns: 'counter_chase', range: [72, 88], optional: true },
+				{ role: 'pad', patterns: 'pad_chase', range: [48, 62] },
+				{ role: 'bass', patterns: 'bass_chase', range: [33, 45] },
+				{ role: 'perc', patterns: 'perc_heart' },
+				{ role: 'drums', patterns: 'drums_chase_metal' },
+			],
+			palettes: {
+				// 生楽器風セット：低音パルス＝ピアノ風、金属的な音＝鐘とライド・リム、心拍＝大太鼓（オーケストラ）
+				acoustic: { melody: 'strings', counter: 'tubularbell', pad: 'synthpad', bass: 'pianolike', perc: 'kit_orchestral', drums: 'kit_standard' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'normal' }, counter: { instrument: 'bell', env: 'normal' },
+					pad: { instrument: 'pad', env: 'soft' }, bass: { instrument: 'triangle', env: 'short' }, perc: 'kit_chip', drums: 'kit_chip',
+				},
+			},
+			mix: {
+				melody: { volume: 0.32, reverbSend: 0.35 }, counter: { volume: 0.16, pan: 0.3, reverbSend: 0.5 },
+				pad: { volume: 0.14, reverbSend: 0.4 }, bass: { volume: 0.42 }, perc: { volume: 0.45, pan: 0 }, drums: { volume: 0.24, pan: -0.2 },
+			},
+			levels: null,
+			bright: null,
+		},
+
+		// ---------------------------------------- ミステリー
+		// 根音が半音ずつ下がる進行（C→B→B♭→A など）と m7・テンション（add9・maj7・6）
+		{
+			id: 'mys_deduce', genre: 'mystery', label: 'ミステリー：推理',
+			kind: 'loop', bpm: [80, 110], meters: ['4/4'], swing: 0.33,
+			scales: ['minor', 'dorian'],
+			progressions: ['i7 VIIdim bVII7 vi7', 'iv7 III7 bIIImaj7 ii7', 'iadd9 VIIdim bVII7 VI7', 'i7 i6 iv7 V7', 'i7 VII+ bVIImaj7 vi°'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_deduce', range: [62, 79] },
+				{ role: 'chord', patterns: 'chord_deduce', range: [53, 67] },
+				{ role: 'bass', patterns: 'bass_deduce', range: [36, 50] },
+				{ role: 'drums', patterns: 'drums_brush' },
+			],
+			palettes: {
+				// 生楽器風セット：ビブラフォン・エレピ・ウッドベース風（ピチカート）・ブラシ風ドラム
+				acoustic: { melody: 'vibraphone', chord: 'epiano', bass: 'pizzicato', drums: 'kit_standard' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'normal' }, chord: { instrument: 'triangle', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.36 }, chord: { volume: 0.2 }, bass: { volume: 0.45 }, drums: { volume: 0.28 } },
+			levels: null,
+			bright: null,
+		},
 	];
 
 	// ジャンルの音色で鳴らすジングル（spec_detail §8）：RPG のジングルと同じ曲の作り方で、音色セットだけをアクション用に替えたスタイルを足す
@@ -1792,6 +2025,10 @@
 		if (def.modulate !== undefined) {
 			if (!Array.isArray(def.modulate)) errs.push(`${id}：modulate は [{ at, semitones }] の配列です`);
 			else for (const m of def.modulate) if (!(m && m.at >= 0 && m.at <= 1 && Number.isFinite(m.semitones))) errs.push(`${id}：modulate の値が違います（at は 0〜1、semitones は半音の数）`);
+		}
+		if (def.rests !== undefined && !(def.rests && Number(def.rests.chance) >= 0 && Number(def.rests.chance) <= 1
+			&& (def.rests.at === undefined || (Array.isArray(def.rests.at) && def.rests.at.every((x) => x >= 0 && x <= 3))))) {
+			errs.push(`${id}：rests は { chance（0〜1）, at（まとまりの中の位置 0〜3 の配列）, min（最小の数） } です`);
 		}
 		if (def.ritard !== undefined && !(def.ritard && Number(def.ritard.notes) >= 1 && Number(def.ritard.stretch) >= 0)) {
 			errs.push(`${id}：ritard は { notes（1以上）, stretch（0以上） } です`);

@@ -72,6 +72,11 @@
 		'sus4': { upper: [0, 5, 7], lower: [0, 5, 7] },
 		'add9': { upper: [0, 4, 7, 14], lower: [0, 3, 7, 14] },
 		'6': { upper: [0, 4, 7, 9], lower: [0, 3, 7, 9] },
+		// 不協和な音程（ホラーなど）。大文字・小文字で変わらない
+		'm2': { upper: [0, 1], lower: [0, 1] },          // 短2度
+		'tt': { upper: [0, 6], lower: [0, 6] },          // 三全音
+		'M7': { upper: [0, 11], lower: [0, 11] },        // 長7度（2音だけ。和音の maj7 とは別）
+		'cl': { upper: [0, 1, 2], lower: [0, 1, 2] },    // クラスター（半音で3つ積む）
 	};
 
 	// 和音1つを読む。pos は元の文字列での位置（0から）。読めないときは { error: { pos, reason } }
@@ -384,9 +389,12 @@
 				const rng = makeRng(hash('pad', ps[part.id]));
 				const picks = pickBars(rng, part.pat);
 				for (let b = 0; b < bars; b++) {
-					for (const [st, len] of picks(b).hits) {
+					const it = picks(b);
+					// drone：主音の持続音。true なら主音＋5度、配列なら主音からの半音（例 [0, 6]）。型の1つ（item）の drone が優先
+					const dr = it.drone !== undefined ? it.drone : part.pat.drone;
+					for (const [st, len] of it.hits) {
 						let tones;
-						if (part.pat.drone) { const t = part.range[0] + pcOf(key - part.range[0]); tones = [t, t + 7]; }
+						if (dr) { const t = part.range[0] + pcOf(key - part.range[0]); tones = (Array.isArray(dr) ? dr : [0, 7]).map((x) => t + x); }
 						else tones = voicing(chordAt(b, st), part.range);
 						for (const p of tones) push(part.notes, b * spb + st, len, p, 0.8);
 					}
@@ -449,6 +457,46 @@
 		const melodyPart = partList.find((p) => p.role === 'melody');
 		for (const p of partList) if (p.role !== 'counter') makers[p.role](p);
 		for (const p of partList) if (p.role === 'counter') makers.counter(p, melodyPart);
+		// 音をつなぐ：型に tie があれば、同じ音が切れ目なく続くところを1つの長い音にする（まとまり＝4小節を越えない）
+		const blockOfStep = (s) => { const b = Math.floor(s / spb); return b < introBars ? -1 : Math.floor((b - introBars) / 4); };
+		for (const p of partList) {
+			if (!p.pat.tie) continue;
+			p.notes.sort((a, b) => a.s - b.s || a.p - b.p);
+			const out = [], open = {};
+			for (const n of p.notes) {
+				const o = open[n.p];
+				if (o && o.s + o.l === n.s && blockOfStep(o.s) === blockOfStep(n.s)) o.l += n.l;
+				else { out.push(n); open[n.p] = n; }
+			}
+			p.notes = out;
+		}
+		// 休みの小節：def.rests = { chance（まとまりごとに休みを入れる割合 0〜1）, at（まとまりの中の位置 0〜3 の候補）, min（曲全体での最小の数） }
+		// 選んだ小節は全パートの音を消す（前から伸びている音はその小節の頭で切る）。最初の小節は休みにしない。ループ部分だけ
+		const restBars = [];
+		if (form !== 'short' && def.rests) {
+			const rr = R('rests');
+			const at = (def.rests.at && def.rests.at.length ? def.rests.at : [3]).map((x) => clampNum(Math.round(x), 0, 3));
+			const chance = clampNum(Number(def.rests.chance) || 0, 0, 1);
+			const nb = Math.ceil(loopBars / 4);
+			const add = (bi) => { const b = introBars + bi * 4 + pick(rr, at); if (b > 0 && b < bars && !restBars.includes(b)) restBars.push(b); };
+			for (let bi = 0; bi < nb; bi++) if (rr() < chance) add(bi);
+			const min = clampNum(Math.round(Number(def.rests.min) || 0), 0, nb);
+			for (let tries = 0; restBars.length < min && tries < nb * 8; tries++) add(Math.floor(rr() * nb));
+			restBars.sort((a, b) => a - b);
+			for (const p of partList) {
+				const kept = [];
+				for (const n of p.notes) {
+					let ok = true;
+					for (const rb of restBars) {
+						const rs = rb * spb, re = rs + spb;
+						if (n.s >= rs && n.s < re) { ok = false; break; }
+						if (n.s < rs && n.s + n.l > rs) n.l = rs - n.s;
+					}
+					if (ok) kept.push(n);
+				}
+				p.notes = kept;
+			}
+		}
 		// 段階ごとに楽器を足す：パートの enter（小節の数／'loop' ループ部分の頭／{ loop: n } ループ部分の頭から n 小節後）より前の音を消す
 		for (const p of partList) {
 			const e = p.def.enter;
@@ -514,6 +562,7 @@
 		if (params.progression) gen.progression = params.progression;
 		if (params.optional === false) gen.optional = false;
 		if (keyChanges.length) gen.keyChanges = keyChanges;
+		if (restBars.length) gen.restBars = restBars;  // 休みの小節（0から）
 		if (beatsBase !== null) gen.beatsBase = beatsBase;  // だんだん遅くする前の拍の数（作り直しのときに使う）
 		return {
 			version: 2,
