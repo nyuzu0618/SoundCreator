@@ -763,6 +763,35 @@
 				},
 			},
 		},
+
+		// ---------------------------------------- アクション/STG のジングル：ステージ開始（短い音を3つ刻んで、上の音で前へ進む合図）
+		melody_start: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					contour: 'up', endOn: 'up',
+					phrases: [
+						[[[0, 2], [4, 2], [8, 2], [12, 4]], [[0, 8]]],
+						[[[0, 1], [2, 1], [4, 2], [8, 1], [10, 1], [12, 4]], [[0, 8]]],
+					],
+				},
+			},
+		},
+		chord_start: {
+			role: 'chord',
+			meters: { '4/4': { phrases: [[{ hits: [[0, 2], [4, 2], [8, 2], [12, 4]] }, { hits: [[0, 8]] }], [{ hits: [[0, 2], [8, 2], [12, 4]] }, { hits: [[0, 8]] }]] } },
+		},
+		bass_start: {
+			role: 'bass',
+			meters: { '4/4': { phrases: [[[[0, 2, 0], [4, 2, 0], [8, 2, 0], [12, 4, 12]], [[0, 8, 0]]]] } },
+		},
+		drums_start: {
+			role: 'drums',
+			meters: {
+				// 0 キック・1 スネア・7 クラッシュ
+				'4/4': { phrases: [[[[0, 0, 0.6], [4, 0, 0.6], [8, 0, 0.6], [12, 1, 0.55], [13, 1, 0.6], [14, 1, 0.7], [15, 1, 0.8]], [[0, 7, 0.6]]]] },
+			},
+		},
 	};
 	// ドラムの小節の型ごとに、64小節（16ブロック）分の並びを作る。4小節目ごとにフィル（fills の最初のステップから先はキックだけ残す）
 	function fillEvery4(items, fills) {
@@ -1295,8 +1324,77 @@
 			},
 			levels: null,
 			bright: null,
+			alsoIn: ['stg'],
+		},
+		// ステージ開始（READY）：V–I。'I V' は V で止める
+		{
+			id: 'jg_start', genre: 'action', alsoIn: ['stg'], label: 'アクション/STG：ステージ開始（ジングル）',
+			kind: 'jingle', form: 'short', beats: 6, bpm: [140, 160], meters: ['4/4'], swing: 0,
+			scales: ['major'],
+			progressions: ['V I', 'IV-V I', 'I V'],
+			parts: [
+				{ role: 'melody', patterns: 'melody_start', range: [60, 88] },
+				{ role: 'chord', patterns: 'chord_start', range: [52, 70] },
+				{ role: 'bass', patterns: 'bass_start', range: [36, 48] },
+				{ role: 'drums', patterns: 'drums_start' },
+			],
+			palettes: {
+				acoustic: {
+					melody: { instrument: 'saw', env: 'normal' }, chord: { instrument: 'pad', env: 'short' },
+					bass: { instrument: 'pad', env: 'short' }, drums: 'kit_electronic',
+				},
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, chord: { instrument: 'pulse25', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.4 }, chord: { volume: 0.24 }, bass: { volume: 0.45 }, drums: { volume: 0.45 } },
+			levels: null,
+			bright: null,
 		},
 	];
+
+	// ジャンルの音色で鳴らすジングル（spec_detail §8）：RPG のジングルと同じ曲の作り方で、音色セットだけをアクション用に替えたスタイルを足す
+	// （画面はジャンルでスタイルを選ぶので、アクション・STG を選ぶとこちらが出る）。variantOf は元のスタイルID
+	const ACT_JINGLES = [
+		{
+			id: 'jg_act_clear', variantOf: 'jg_victory', label: 'アクション/STG：ステージクリア（ジングル）',
+			palettes: {
+				acoustic: {
+					melody: { instrument: 'saw', env: 'normal' }, chord: { instrument: 'pad', env: 'short' },
+					bass: { instrument: 'pad', env: 'short' }, drums: 'kit_electronic',
+				},
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, chord: { instrument: 'pulse25', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+		},
+		{
+			id: 'jg_act_item', variantOf: 'jg_item', label: 'アクション/STG：アイテム（ジングル）',
+			palettes: {
+				acoustic: { melody: { instrument: 'saw', env: 'short' }, chord: { instrument: 'pad', env: 'short' }, bass: { instrument: 'pad', env: 'short' } },
+				chip: {
+					melody: { instrument: 'square', env: 'short' }, chord: { instrument: 'pulse12', env: 'short' },
+					bass: { instrument: 'square', env: 'short' },
+				},
+			},
+		},
+		{
+			id: 'jg_act_gameover', variantOf: 'jg_gameover', label: 'アクション/STG：ゲームオーバー（ジングル）',
+			palettes: {
+				acoustic: { melody: { instrument: 'triangle', env: 'long' }, pad: 'synthpad', bass: { instrument: 'triangle', env: 'long' }, perc: 'kit_electronic' },
+				chip: {
+					melody: { instrument: 'square', env: 'long' }, pad: { instrument: 'pulse12', env: 'soft' },
+					bass: { instrument: 'triangle', env: 'long' }, perc: 'kit_chip',
+				},
+			},
+		},
+	];
+	for (const v of ACT_JINGLES) {
+		const base = STYLES.find((s) => s.id === v.variantOf);
+		STYLES.push(Object.assign({}, base, { genre: 'action', alsoIn: ['stg'] }, v));
+	}
 
 	// 役割ごとのミックスの既定値（送り量は spec_detail §11）
 	const ROLE_MIX = {
@@ -1315,8 +1413,8 @@
 	function getStyle(id) { return STYLES.find((s) => s.id === id) || null; }
 	// ジャンルの表示名（無いジャンルは ID のまま出す）
 	const GENRE_NAMES = { basic: '基本', rpg: 'RPG', action: 'アクション', stg: 'シューティング', puzzle: 'パズル', casual: 'カジュアル', horror: 'ホラー', mystery: '推理', test: '確認用' };
-	// スタイルの一覧。genre を渡すとそのジャンルだけ（スタイルを足すと画面に自動で出る）
-	function listStyles(genre) { return STYLES.filter((s) => !genre || s.genre === genre); }
+	// スタイルの一覧。genre を渡すとそのジャンルだけ（alsoIn にそのジャンルがあるものも。スタイルを足すと画面に自動で出る）
+	function listStyles(genre) { return STYLES.filter((s) => !genre || s.genre === genre || (s.alsoIn || []).includes(genre)); }
 	// ジャンルの一覧（STYLES に出てくる順）
 	function listGenres() { return [...new Set(STYLES.map((s) => s.genre))]; }
 
