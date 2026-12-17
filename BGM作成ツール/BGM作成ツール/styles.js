@@ -475,6 +475,174 @@
 				},
 			},
 		},
+
+		// ---------------------------------------- RPG：感動・悲しみ（長い音の歌うメロディ、8分の分散和音。持続する和音は pad_dungeon を使い回す）
+		melody_sad: {
+			role: 'melody',
+			meters: {
+				'4/4': { items: [[[0, 8], [8, 4], [12, 4]], [[0, 6], [6, 2], [8, 8]], [[0, 4], [4, 2], [6, 2], [8, 8]], [[0, 12], [12, 2], [14, 2]]], ending: [[0, 16]] },
+				'6/8': { items: [[[0, 6], [6, 6]], [[0, 4], [4, 2], [6, 6]], [[0, 9], [9, 3]], [[0, 2], [2, 2], [4, 2], [6, 6]]], ending: [[0, 12]] },
+			},
+		},
+		counter_sad: {
+			role: 'counter',
+			meters: {
+				'4/4': { items: [[[4, 4], [8, 8]], [[8, 8]], [[2, 6], [10, 6]]], ending: [[4, 12]] },
+				'6/8': { items: [[[6, 6]], [[3, 3], [6, 6]], [[2, 4], [8, 4]]], ending: [[3, 9]] },
+			},
+		},
+		arp_sad: {
+			role: 'arp',
+			meters: {
+				'4/4': { items: [{ step: 2, seq: [0, 1, 2, 3, 2, 1, 2, 1] }, { step: 2, seq: [0, 2, 3, 4, 3, 2, 1, 2] }, { step: 2, seq: [0, 1, 2, 1, 3, 1, 2, 1] }] },
+				'6/8': { items: [{ step: 2, seq: [0, 1, 2, 3, 2, 1] }, { step: 2, seq: [0, 2, 3, 4, 3, 2] }, { step: 2, seq: [0, 1, 2, 1, 3, 1] }] },
+			},
+		},
+		bass_sad: {
+			role: 'bass',
+			meters: {
+				'4/4': { items: [[[0, 16, 0]], [[0, 8, 0], [8, 8, 7]], [[0, 12, 0], [12, 4, 7]]] },
+				'6/8': { items: [[[0, 12, 0]], [[0, 6, 0], [6, 6, 7]], [[0, 9, 0], [9, 3, 12]]] },
+			},
+		},
+		perc_sad: {
+			role: 'perc',
+			meters: {
+				// ほぼ使わない：小節の頭にごく弱いティンパニがあるか無いか＋まとまりの最後に弱いティンパニ2つ（11 ティンパニ）
+				'4/4': { items: [[], [[0, 11, 0.2]]], fills: [[8, 11, 0.18], [12, 11, 0.24]] },
+				'6/8': { items: [[], [[0, 11, 0.2]]], fills: [[6, 11, 0.18], [9, 11, 0.24]] },
+			},
+		},
+
+		// ---------------------------------------- RPG のジングル（spec_detail §8。form: 'short'）
+		// phrases：小節の順に並べた型の候補（1つ選んで頭から使う）。melody は contour（線の形）・endOn も使える（composer.js の melody）
+		// 勝利：6/8 の8分3つ（三連符の代わり）で和音を上がり、最後は I を長く
+		melody_victory: {
+			role: 'melody',
+			meters: {
+				'6/8': {
+					contour: 'up',
+					phrases: [
+						[[[0, 2], [2, 2], [4, 2], [6, 6]], [[0, 2], [2, 2], [4, 2], [6, 6]], [[0, 2], [2, 2], [4, 2], [6, 6]], [[0, 12]]],
+						[[[0, 2], [2, 2], [4, 2], [6, 4], [10, 2]], [[0, 2], [2, 2], [4, 2], [6, 4], [10, 2]], [[0, 6], [6, 2], [8, 2], [10, 2]], [[0, 12]]],
+					],
+				},
+			},
+		},
+		chord_victory: {
+			role: 'chord',
+			meters: { '6/8': { phrases: [[{ hits: [[0, 2], [2, 2], [4, 2], [6, 6]] }, { hits: [[0, 2], [2, 2], [4, 2], [6, 6]] }, { hits: [[0, 6], [6, 6]] }, { hits: [[0, 12]] }]] } },
+		},
+		bass_victory: {
+			role: 'bass',
+			meters: { '6/8': { phrases: [[[[0, 6, 0], [6, 6, 0]], [[0, 6, 0], [6, 6, 0]], [[0, 6, 0], [6, 6, 7]], [[0, 12, 0]]]] } },
+		},
+		drums_victory: {
+			role: 'drums',
+			meters: {
+				// 11 ティンパニ・1 スネア・7 クラッシュ
+				'6/8': {
+					phrases: [[
+						[[0, 11, 0.6], [6, 11, 0.5]], [[0, 11, 0.6], [6, 11, 0.5]],
+						[[0, 1, 0.4], [2, 1, 0.45], [4, 1, 0.5], [6, 1, 0.55], [8, 1, 0.6], [10, 1, 0.7]], [[0, 7, 0.5], [0, 11, 0.8]],
+					]],
+				},
+			},
+		},
+		// レベルアップ：速く駆け上がり、高い音で開いたまま（最後の音も上へ）
+		melody_levelup: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					contour: 'run', endOn: 'up',
+					phrases: [
+						[[[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 2], [10, 2], [12, 2], [14, 2]], [[0, 8]]],
+						[[[0, 2], [2, 2], [4, 2], [6, 2], [8, 1], [9, 1], [10, 1], [11, 1], [12, 1], [13, 1], [14, 1], [15, 1]], [[0, 8]]],
+					],
+				},
+			},
+		},
+		arp_levelup: {
+			role: 'arp',
+			meters: { '4/4': { phrases: [[{ step: 1, seq: [0, 1, 2, 3, 4, 5, 6, 7] }, { hits: [[0, 8]] }], [{ step: 2, seq: [0, 1, 2, 3, 4, 5, 6, 7] }, { hits: [[0, 8]] }]] } },
+		},
+		bass_levelup: {
+			role: 'bass',
+			meters: { '4/4': { phrases: [[[[0, 8, 0], [8, 8, 0]], [[0, 8, 0]]]] } },
+		},
+		drums_levelup: {
+			role: 'drums',
+			meters: {
+				// 0 キック・1 スネア・7 クラッシュ
+				'4/4': { phrases: [[[[0, 0, 0.5], [8, 1, 0.4], [12, 1, 0.45], [14, 1, 0.5]], [[0, 7, 0.55], [0, 0, 0.6]]]] },
+			},
+		},
+		// アイテム入手：短い上行フレーズで、I で短く終わる
+		melody_item: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					contour: 'up',
+					phrases: [
+						[[[0, 2], [2, 2], [4, 2], [6, 2], [8, 8]], [[0, 4]]],
+						[[[0, 1], [1, 1], [2, 2], [4, 4], [8, 8]], [[0, 4]]],
+					],
+				},
+			},
+		},
+		chord_item: {
+			role: 'chord',
+			meters: { '4/4': { phrases: [[{ hits: [[0, 2], [8, 2]] }, { hits: [[0, 4]] }], [{ hits: [[0, 8], [8, 8]] }, { hits: [[0, 4]] }]] } },
+		},
+		bass_item: {
+			role: 'bass',
+			meters: { '4/4': { phrases: [[[[0, 4, 0], [8, 4, 0]], [[0, 4, 0]]]] } },
+		},
+		// ゲームオーバー：下がる（半音で落ちる）。ベースも下行。最後の数音はだんだん遅く（スタイルの ritard）
+		melody_gameover: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					contour: 'fall', chromatic: true,
+					phrases: [
+						[[[0, 4], [4, 4], [8, 4], [12, 4]], [[0, 4], [4, 4], [8, 8]]],
+						[[[0, 6], [6, 2], [8, 4], [12, 4]], [[0, 4], [4, 2], [6, 2], [8, 8]]],
+					],
+				},
+			},
+		},
+		pad_gameover: {
+			role: 'pad',
+			meters: { '4/4': { phrases: [[{ hits: [[0, 8], [8, 8]] }]] } },
+		},
+		bass_gameover: {
+			role: 'bass',
+			meters: { '4/4': { walk: 'down', phrases: [[[[0, 8, 0], [8, 8, 0]]]] } },
+		},
+		perc_gameover: {
+			role: 'perc',
+			meters: { '4/4': { phrases: [[[], [[8, 11, 0.4]]]] } },  // 11 ティンパニ（最後の i で1つ）
+		},
+		// 宿屋：3/4 のゆったりした子守唄風。I で静かに
+		melody_inn: {
+			role: 'melody',
+			meters: {
+				'3/4': {
+					phrases: [
+						[[[0, 6], [6, 2], [8, 4]], [[0, 4], [4, 4], [8, 4]], [[0, 12]]],
+						[[[0, 4], [4, 2], [6, 2], [8, 4]], [[0, 6], [6, 6]], [[0, 12]]],
+					],
+				},
+			},
+		},
+		arp_inn: {
+			role: 'arp',
+			meters: { '3/4': { phrases: [[{ step: 2, seq: [0, 1, 2, 3, 2, 1] }, { step: 2, seq: [0, 1, 2, 3, 2, 1] }, { hits: [[0, 12]] }]] } },
+		},
+		bass_inn: {
+			role: 'bass',
+			meters: { '3/4': { phrases: [[[[0, 12, 0]], [[0, 6, 0], [6, 6, 0]], [[0, 12, 0]]]] } },
+		},
 	};
 	// { k キック, s スネア, h ハイハット, o オープンハイハット: [[ステップ, 強さ]] } → [[ステップ, キット番号, 強さ]]
 	function kit(d) {
@@ -761,6 +929,147 @@
 			levels: null,
 			bright: null,
 		},
+		// 感動・悲しみ：長調のまま、I 中心の進行と vi 中心の進行（平行短調）・iv（同主短調から借りる）で長調と短調を行き来する
+		{
+			id: 'rpg_sad', genre: 'rpg', label: 'RPG：感動・悲しみ',
+			kind: 'loop', bpm: [60, 80], meters: ['4/4', '6/8'], swing: 0,
+			scales: ['major'],
+			progressions: ['IV V vi vi', 'IVmaj7 V7 iii7 vi', 'vi IV I V', 'I iii IV iv', 'IV V iii vi', 'vi ii V I'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_sad', range: [62, 81] },
+				{ role: 'counter', patterns: 'counter_sad', range: [55, 72], optional: true },
+				{ role: 'pad', patterns: 'pad_dungeon', range: [48, 67] },
+				{ role: 'arp', patterns: 'arp_sad', range: [52, 76] },
+				{ role: 'bass', patterns: 'bass_sad', range: [36, 50] },
+				{ role: 'perc', patterns: 'perc_sad' },
+			],
+			palettes: {
+				acoustic: { melody: 'pianolike', counter: 'strings', pad: 'strings', arp: 'pianolike', bass: 'strings', perc: 'kit_orchestral' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'long' }, counter: { instrument: 'triangle', env: 'long' },
+					pad: { instrument: 'pulse12', env: 'soft' }, arp: { instrument: 'triangle', env: 'short' },
+					bass: { instrument: 'triangle', env: 'long' }, perc: 'kit_chip',
+				},
+			},
+			mix: {
+				melody: { volume: 0.42 }, counter: { volume: 0.22 }, pad: { volume: 0.2, reverbSend: 0.5 }, arp: { volume: 0.22 },
+				bass: { volume: 0.4 }, perc: { volume: 0.25 },
+			},
+			levels: null,
+			bright: { progressions: ['I V vi IV', 'IVmaj7 V7 iii7 vi', 'IV V I I', 'I vi IV V'], scales: ['major'], bpmAdd: 6, rangeUp: 2 },
+		},
+		// ---------------------------------------- RPG のジングル（spec_detail §8）。ループせず、余韻と響きが消えるまで書き出す
+		// beats は拍の数（6/8 は付点4分が1拍）。bpm は4分音符の速さ
+		{
+			id: 'jg_victory', genre: 'rpg', label: 'RPG：勝利（ジングル）',
+			kind: 'jingle', form: 'short', beats: 8, bpm: [132, 152], meters: ['6/8'], swing: 0,
+			scales: ['major'],
+			progressions: ['bVI bVII I I', 'IV V I I', 'IV-V bVI-bVII I I'],
+			parts: [
+				{ role: 'melody', patterns: 'melody_victory', range: [60, 88] },
+				{ role: 'chord', patterns: 'chord_victory', range: [52, 70] },
+				{ role: 'bass', patterns: 'bass_victory', range: [36, 50] },
+				{ role: 'drums', patterns: 'drums_victory' },
+			],
+			palettes: {
+				acoustic: { melody: 'brass', chord: 'strings', bass: 'strings', drums: 'kit_orchestral' },
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, chord: { instrument: 'pulse25', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.45 }, chord: { volume: 0.24 }, bass: { volume: 0.45 }, drums: { volume: 0.4 } },
+			levels: null,
+			bright: null,
+		},
+		{
+			id: 'jg_levelup', genre: 'rpg', label: 'RPG：レベルアップ（ジングル）',
+			kind: 'jingle', form: 'short', beats: 6, bpm: [140, 160], meters: ['4/4'], swing: 0,
+			scales: ['major'],
+			progressions: ['IV V', 'I I', 'ii-IV V'],
+			parts: [
+				{ role: 'melody', patterns: 'melody_levelup', range: [60, 89] },
+				{ role: 'arp', patterns: 'arp_levelup', range: [55, 76] },
+				{ role: 'bass', patterns: 'bass_levelup', range: [36, 50] },
+				{ role: 'drums', patterns: 'drums_levelup' },
+			],
+			palettes: {
+				acoustic: { melody: 'brass', arp: 'harp', bass: 'pizzicato', drums: 'kit_orchestral' },
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, arp: { instrument: 'pulse12', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.42 }, arp: { volume: 0.2 }, bass: { volume: 0.45 }, drums: { volume: 0.4 } },
+			levels: null,
+			bright: null,
+		},
+		{
+			id: 'jg_item', genre: 'rpg', label: 'RPG：アイテム入手（ジングル）',
+			kind: 'jingle', form: 'short', beats: 6, bpm: [120, 140], meters: ['4/4'], swing: 0,
+			scales: ['major'],
+			progressions: ['I-IV I', 'I I'],
+			parts: [
+				{ role: 'melody', patterns: 'melody_item', range: [60, 86] },
+				{ role: 'chord', patterns: 'chord_item', range: [52, 70] },
+				{ role: 'bass', patterns: 'bass_item', range: [36, 50] },
+			],
+			palettes: {
+				acoustic: { melody: 'harp', chord: 'pizzicato', bass: 'pizzicato' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'normal' }, chord: { instrument: 'triangle', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' },
+				},
+			},
+			mix: { melody: { volume: 0.45 }, chord: { volume: 0.24 }, bass: { volume: 0.45 } },
+			levels: null,
+			bright: null,
+		},
+		{
+			id: 'jg_gameover', genre: 'rpg', label: 'RPG：ゲームオーバー（ジングル）',
+			kind: 'jingle', form: 'short', beats: 8, bpm: [88, 100], meters: ['4/4'], swing: 0,
+			scales: ['harmonicMinor'],
+			progressions: ['i-bVI V-i', 'i-bVI V7-i', 'i-iv V-i'],
+			ritard: { notes: 3, stretch: 0.4 },
+			parts: [
+				{ role: 'melody', patterns: 'melody_gameover', range: [60, 79] },
+				{ role: 'pad', patterns: 'pad_gameover', range: [48, 64] },
+				{ role: 'bass', patterns: 'bass_gameover', range: [33, 52] },
+				{ role: 'perc', patterns: 'perc_gameover' },
+			],
+			palettes: {
+				acoustic: { melody: 'pianolike', pad: 'strings', bass: 'strings', perc: 'kit_orchestral' },
+				chip: {
+					melody: { instrument: 'triangle', env: 'long' }, pad: { instrument: 'pulse12', env: 'soft' },
+					bass: { instrument: 'triangle', env: 'long' }, perc: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.45 }, pad: { volume: 0.2, reverbSend: 0.5 }, bass: { volume: 0.42 }, perc: { volume: 0.3 } },
+			levels: null,
+			bright: null,
+		},
+		{
+			id: 'jg_inn', genre: 'rpg', label: 'RPG：宿屋（ジングル）',
+			kind: 'jingle', form: 'short', beats: 9, bpm: [108, 120], meters: ['3/4'], swing: 0,
+			scales: ['major'],
+			progressions: ['I-IV I-V I', 'I IV-V I', 'I-vi IV-V I'],
+			parts: [
+				{ role: 'melody', patterns: 'melody_inn', range: [64, 81] },
+				{ role: 'arp', patterns: 'arp_inn', range: [52, 72] },
+				{ role: 'bass', patterns: 'bass_inn', range: [36, 50] },
+			],
+			palettes: {
+				acoustic: { melody: 'flute', arp: 'harp', bass: 'pizzicato' },
+				chip: {
+					melody: { instrument: 'triangle', env: 'long' }, arp: { instrument: 'pulse12', env: 'short' },
+					bass: { instrument: 'triangle', env: 'long' },
+				},
+			},
+			mix: { melody: { volume: 0.4, reverbSend: 0.4 }, arp: { volume: 0.2, reverbSend: 0.45 }, bass: { volume: 0.4 } },
+			levels: null,
+			bright: null,
+		},
 	];
 
 	// 役割ごとのミックスの既定値（送り量は spec_detail §11）
@@ -825,6 +1134,9 @@
 		if (def.modulate !== undefined) {
 			if (!Array.isArray(def.modulate)) errs.push(`${id}：modulate は [{ at, semitones }] の配列です`);
 			else for (const m of def.modulate) if (!(m && m.at >= 0 && m.at <= 1 && Number.isFinite(m.semitones))) errs.push(`${id}：modulate の値が違います（at は 0〜1、semitones は半音の数）`);
+		}
+		if (def.ritard !== undefined && !(def.ritard && Number(def.ritard.notes) >= 1 && Number(def.ritard.stretch) >= 0)) {
+			errs.push(`${id}：ritard は { notes（1以上）, stretch（0以上） } です`);
 		}
 		if (!def.palettes || !Object.keys(def.palettes).length) errs.push(`${id}：palettes がありません`);
 		return errs;

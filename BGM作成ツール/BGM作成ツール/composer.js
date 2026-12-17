@@ -280,6 +280,16 @@
 		const push = (notes, s, l, p, v) => { if (s < total) notes.push({ s, l: Math.min(l, total - s), p, v }); };
 		// A・B… の文字ごとに型を1つ選ぶ
 		const pickByLetter = (rng, items) => { const o = {}; for (const l of letters) o[l] = pick(rng, items); return o; };
+		// 小節ごとの型を返す関数。phrases（小節の順に並べた型の候補。ジングル用）があれば1つ選び、小節の順に使う（足りなければ最後をくり返す）
+		// 無ければ A・B… の文字ごとに items から1つ
+		const pickBars = (rng, pat) => {
+			if (pat.phrases) { const ph = pick(rng, pat.phrases); return (b) => ph[Math.min(b, ph.length - 1)]; }
+			const o = pickByLetter(rng, pat.items);
+			return (b) => o[letterOfBar(b)];
+		};
+		// list（低い順）の中で x より上で一番近い音／下で一番近い音。範囲の端まで来たら端の音のまま（オクターブで折り返すと線が切れるため）
+		const above = (list, x) => { const m = list.find((y) => y > x); return m !== undefined ? m : list[list.length - 1]; };
+		const below = (list, x) => { for (let i = list.length - 1; i >= 0; i--) if (list[i] < x) return list[i]; return list[0]; };
 		// 範囲内で pcs（音名の集合）に入る音
 		const pitchesIn = (range, pcs) => { const a = []; for (let m = range[0]; m <= range[1]; m++) if (pcs.includes(pcOf(m))) a.push(m); return a; };
 		const nearest = (list, m) => list.slice().sort((x, y) => Math.abs(x - m) - Math.abs(y - m));
@@ -297,17 +307,38 @@
 				const pool = pitchesIn(part.range, scale.map((x) => pcOf(key + x)));
 				const mid = pool[Math.floor(pool.length / 2)];
 				let prev = mid;
+				// ジングル用：phrases（小節ごとのリズムの並び）、contour（線の形。文字か小節ごとの配列）、endOn（'up' なら最後の音も上へ）
+				//   contour：'up' 和音の音で上がる（小節の頭は前の小節の頭より上から）／'run' 音階で駆け上がる（拍の頭は和音の音）
+				//            'fall' 下がる（強拍は和音の音、ほかは音階の下の音。chromatic: true なら半音下）
+				const pat = part.pat;
+				const phrase = pat.phrases ? pick(makeRng(hash('melPhrase', ps[part.id])), pat.phrases) : null;
+				const contourAt = (b) => (Array.isArray(pat.contour) ? pat.contour[Math.min(b, pat.contour.length - 1)] : pat.contour) || null;
+				let barHead = part.range[0] + 2;
 				for (let b = 0; b < bars; b++) {
 					const lb = labelOfBar(b), letter = lb[0], k = posOf(b);
 					const varied = k === 3 && lb !== letter;
 					const r = makeRng(hash('mel', ps[part.id], varied ? lb : letter, k));
 					const isEnd = blockEnd(b) || b === bars - 1;
-					const rhythm = isEnd && !varied && part.pat.ending ? part.pat.ending : pick(r, part.pat.items);
+					const rhythm = phrase ? phrase[Math.min(b, phrase.length - 1)]
+						: isEnd && !varied && pat.ending ? pat.ending : pick(r, pat.items);
 					if (k === 0) prev = nearest(pool, mid + 2 * (letters.indexOf(letter) % 3))[0];
+					const ct = phrase ? contourAt(b) : null;
 					rhythm.forEach(([st, len], ni) => {
 						const c = chordAt(b, st);
+						const tones = pitchesIn(part.range, chordPcs(c));
+						const last = isEnd && ni === rhythm.length - 1;
 						let p;
-						if (isEnd && ni === rhythm.length - 1) p = nearest(pitchesIn(part.range, [pcOf(key + c.root)]), prev)[0];
+						if (last && pat.endOn === 'up') p = above(tones, prev);
+						else if (last) p = nearest(pitchesIn(part.range, [pcOf(key + c.root)]), prev)[0];
+						else if (ct === 'up' || ct === 'run') {
+							if (ni === 0) { p = above(tones, barHead); barHead = p; }
+							else p = ct === 'up' || st % beat === 0 ? above(tones, prev) : above(pool, prev);
+						}
+						else if (ct === 'fall') {
+							if (b === 0 && ni === 0) p = below(tones, part.range[1]);
+							else if (M.strong.includes(st)) p = below(tones, prev);
+							else p = pat.chromatic && prev - 1 >= part.range[0] ? prev - 1 : below(pool, prev);
+						}
 						else if (st % beat === 0) {
 							const cand = nearest(pitchesIn(part.range, chordPcs(c)), prev);
 							p = cand[Math.min(cand.length - 1, r() < 0.7 ? 0 : 1)];
@@ -348,9 +379,9 @@
 			arp(part) { strum(part, 0.9, 0.7); },
 			pad(part) {
 				const rng = makeRng(hash('pad', ps[part.id]));
-				const picks = pickByLetter(rng, part.pat.items);
+				const picks = pickBars(rng, part.pat);
 				for (let b = 0; b < bars; b++) {
-					for (const [st, len] of picks[letterOfBar(b)].hits) {
+					for (const [st, len] of picks(b).hits) {
 						let tones;
 						if (part.pat.drone) { const t = part.range[0] + pcOf(key - part.range[0]); tones = [t, t + 7]; }
 						else tones = voicing(chordAt(b, st), part.range);
@@ -360,12 +391,20 @@
 			},
 			bass(part) {
 				const rng = makeRng(hash('bass', ps[part.id]));
-				const picks = pickByLetter(rng, part.pat.items);
+				const picks = pickBars(rng, part.pat);
+				// walk: 'down' なら根音を前の根音以下のオクターブに置く（下行するベース。範囲の上から始める）
+				const walkDown = part.pat.walk === 'down';
+				let walkPrev = part.range[1];
 				for (let b = 0; b < bars; b++) {
-					const toNext = blockEnd(b) && rng() < 0.5;  // まとまりの終わりで次の和音へつなぐ
-					for (const [st, len, semi] of picks[letterOfBar(b)]) {
+					// まとまりの終わりで次の和音へつなぐ（phrases の型は書いたとおりに鳴らす）
+					const toNext = blockEnd(b) && rng() < 0.5 && !part.pat.phrases;
+					for (const [st, len, semi] of picks(b)) {
 						const c = chordAt(b, st);
-						const root = part.range[0] + pcOf(key + c.root - part.range[0]);
+						let root = part.range[0] + pcOf(key + c.root - part.range[0]);
+						if (walkDown) {
+							while (root + 12 <= Math.min(walkPrev, part.range[1])) root += 12;
+							walkPrev = root;
+						}
 						const p = toNext && st >= spb - 4 ? root + (st === spb - 4 ? 7 : 5) : root + semi;
 						push(part.notes, b * spb + st, len, p, st % beat === 0 ? 1 : 0.8);
 					}
@@ -377,9 +416,9 @@
 		// 和音・アルペジオ：seq（分散）または hits（同時）
 		function strum(part, v1, v2) {
 			const rng = makeRng(hash(part.role, ps[part.id]));
-			const picks = pickByLetter(rng, part.pat.items);
+			const picks = pickBars(rng, part.pat);
 			for (let b = 0; b < bars; b++) {
-				const pat = picks[letterOfBar(b)];
+				const pat = picks(b);
 				if (pat.seq) {
 					for (let i = 0; i * pat.step < spb; i++) {
 						const t = voicing(chordAt(b, i * pat.step), part.range);
@@ -394,12 +433,12 @@
 		// ドラム・打楽器：[ステップ, キット番号, 強さ]。まとまりの最後の小節はフィル
 		function hits(part) {
 			const rng = makeRng(hash(part.role, ps[part.id]));
-			const picks = pickByLetter(rng, part.pat.items);
+			const picks = pickBars(rng, part.pat);
 			const fills = part.pat.fills || [];
 			const withFill = rng() < 0.8;
 			for (let b = 0; b < bars; b++) {
 				const fill = withFill && blockEnd(b) && fills.length > 0;
-				for (const [st, p, v] of picks[letterOfBar(b)]) if (!(fill && p !== 0 && st >= fills[0][0])) push(part.notes, b * spb + st, 1, p, v);
+				for (const [st, p, v] of picks(b)) if (!(fill && p !== 0 && st >= fills[0][0])) push(part.notes, b * spb + st, 1, p, v);
 				if (fill) for (const [st, p, v] of fills) push(part.notes, b * spb + st, 1, p, v);
 			}
 		}
@@ -428,6 +467,28 @@
 			}
 		}
 		for (const p of partList) p.notes.sort((a, b) => a.s - b.s || a.p - b.p);
+		// だんだん遅く（ジングルのみ）：def.ritard = { notes（メロディの最後の何音から）, stretch（最後でどれだけ伸ばすか。0.5 なら 1.5倍） }
+		// テンポは変えず、その位置から後の音の開始位置と長さを少しずつ伸ばす（全パート同じように）。拍の数もそのぶん増やす
+		let beatsBase = null;
+		if (form === 'short' && def.ritard && melodyPart && melodyPart.notes.length) {
+			const mn = melodyPart.notes;
+			const n = clampNum(Math.round(Number(def.ritard.notes) || 4), 1, mn.length);
+			const X = mn[mn.length - n].s, T = total;
+			const k = clampNum(Number(def.ritard.stretch) || 0.5, 0, 2);
+			if (T > X) {
+				const warp = (t) => (t <= X ? t : X + (t - X) * (1 + k * Math.min(1, (t - X) / (T - X))));
+				for (const p of partList) {
+					for (const nt of p.notes) {
+						const e = warp(nt.s + nt.l);
+						nt.s = Math.round(warp(nt.s));
+						nt.l = Math.max(1, Math.round(e) - nt.s);
+					}
+				}
+				beatsBase = beatsLen;
+				beatsLen = Math.ceil(warp(T) / beat);
+				bars = Math.max(1, Math.ceil(beatsLen * beat / spb));
+			}
+		}
 
 		// 4. 音色セットとミックス
 		const parts = partList.map((p) => {
@@ -450,6 +511,7 @@
 		if (params.progression) gen.progression = params.progression;
 		if (params.optional === false) gen.optional = false;
 		if (keyChanges.length) gen.keyChanges = keyChanges;
+		if (beatsBase !== null) gen.beatsBase = beatsBase;  // だんだん遅くする前の拍の数（作り直しのときに使う）
 		return {
 			version: 2,
 			name: params.name || def.label,
@@ -470,7 +532,7 @@
 		return Object.assign({
 			style: g.style, key: g.key, scale: g.scale, seed: g.seed, partSeeds: g.partSeeds, palette: g.palette, bright: !!g.bright,
 			progression: g.progression, optional: g.optional, bpm: song.bpm, meter: song.meter, swing: song.swing,
-			bars: song.bars, beats: song.beats, name: song.name,
+			bars: song.bars, beats: g.beatsBase || song.beats, name: song.name,
 			introBars: song.kind === 'introLoop' ? song.introBars : undefined,  // イントロ付きのスタイルのときだけ使う
 		}, extra);
 	}
