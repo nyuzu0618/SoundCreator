@@ -89,3 +89,15 @@ Claude Code が、今は答えがなくても進められる質問をここに�
 - 選択肢：styles.js に足す（おすすめ）/ HTML の中だけで作る / 止めて Chat で決める
 - 仮の判断：styles.js に listStyles(genre)・listGenres()・GENRE_NAMES を足し、engine.js の公開 API にも出す
 - 回答：styles.js に足す
+
+## Q14（チケット：05_04）
+- 質問：イントロ付きループの急げ版のファイル名は？（§12 は `<名前>_hurry.wav` だけ書いてある）
+- 選択肢：`<名前>_hurry_intro.wav` と `<名前>_hurry_loop.wav`（おすすめ）/ `<名前>_intro_hurry.wav` と `<名前>_loop_hurry.wav` / ループ部分だけ `<名前>_hurry.wav`
+- 仮の判断：`<名前>_hurry_intro.wav` と `<名前>_hurry_loop.wav`
+- 回答：
+
+## Q15（チケット：05_04）
+- 質問：場面スタイルで作った曲を ③ で「ジングル」に変えたとき、ファイル名の既定は？
+- 選択肢：`jg_<ジャンル>_<スタイル名>`（例 jg_basic_calm。おすすめ）/ `bgm_<スタイルID>` のまま / 種類を変えても名前は変えない
+- 仮の判断：曲の種類がジングルなら `jg_` にする（人が書き換えた名前はそのまま）
+- 回答：

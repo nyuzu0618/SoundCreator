@@ -29,6 +29,7 @@
 	input[type=range] { width: 150px; }
 	button.btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
 	button.btn:hover { border-color: var(--accent2); }
+	button.btn:disabled { opacity: .4; cursor: not-allowed; border-color: var(--line); }
 	button.main { background: var(--accent); color: #111; border-color: var(--accent); font-weight: bold; }
 	button.wide { width: 100%; margin-top: 6px; }
 	.parts { display: flex; flex-direction: column; gap: 4px; }
@@ -160,9 +161,13 @@
 
 		<section>
 			<h2>④ 保存</h2>
-			<label class="row"><span>ゲームのファイル名</span><select id="fileName"></select></label>
-			<label class="row" id="customRow" style="display:none"><span>ファイル名</span><input type="text" id="customName" value="bgm_custom" style="width:150px"></label>
+			<label class="row"><span>ファイル名</span><input type="text" id="fileName" list="fileNameList" style="width:170px" title="空にするとスタイルから決まる既定の名前に戻ります"></label>
+			<datalist id="fileNameList"></datalist>
+			<div class="hint" id="fileNameInfo"></div>
 			<button class="btn main wide" id="saveWav">WAVで保存</button>
+			<label class="row"><span>急げ版の倍率</span><input type="number" id="hurryRate" min="1.1" max="1.5" step="0.05" value="1.25"></label>
+			<button class="btn wide" id="saveHurry">急げ版を保存</button>
+			<button class="btn wide" id="saveLevels" disabled title="区分10 で使えるようになります">強さレベル別に保存（準備中）</button>
 			<button class="btn wide" id="saveJson">曲データを保存（あとで編集できる）</button>
 			<button class="btn wide" id="loadJson">曲データを読み込む</button>
 			<input type="file" id="fileInput" accept=".json" style="display:none">
@@ -267,7 +272,7 @@
 
 		<h2>BGMの作り方</h2>
 		<ol>
-			<li><b>おまかせ生成</b>：「おすすめ」から作りたい曲（タイトル用・ゲーム用など）を選び、「おまかせ生成」を押します。雰囲気・テンポ・調・長さはおすすめに合わせて自動で入ります。</li>
+			<li><b>おまかせ生成</b>：「ジャンル」と「場面スタイル」（またはジングル）を選び、「おまかせ生成」を押します。テンポ・拍子・音階はスタイルに合わせて自動で入ります（スタイルの範囲は下に表示）。「音色セット」でチップ音か生楽器風かを、「音階」「拍子」でスタイルの既定を上書きできます。</li>
 			<li><b>聞いてみる</b>：「▶ 再生」（または <kbd>Space</kbd>）。曲はくり返し再生されます（ゲームでもつなぎ目なくループします）。</li>
 			<li><b>気に入るまで作り直す</b>：
 				<ul>
@@ -275,9 +280,12 @@
 					<li>一部だけ変えたい → 「② パート」で選んで「このパートだけ作り直す」（例：メロディだけ変える）</li>
 					<li>音を細かく直したい → 右の画面（ピアノロール）で、マスをクリックすると音符を置けます。音符をクリックすると消えます</li>
 					<li>音色・音量 → 「② パート」で変更。M はそのパートを消音、S はそのパートだけ再生</li>
+					<li>和音の流れを変えたい → 「和音進行」の欄を「I IV V I」のように書き換えて「この進行で作り直す」。読めない所は赤く示されます</li>
+					<li>パートを増やす・減らす → 「② パート」で役割を選んで追加（最大8つ）。楽器はチップ／生楽器風／ドラムキットに分かれています</li>
+					<li>曲の形 → 「③ 曲の設定」の「曲の種類」でループ／ジングル（くり返さない短い曲）／イントロ付きループを選べます</li>
 				</ul>
 			</li>
-			<li><b>保存</b>：「ゲームのファイル名」を選んで「WAVで保存」。ブラウザのダウンロードフォルダに保存されます。あとで直せるように「曲データを保存」もしておくのがおすすめです。</li>
+			<li><b>保存</b>：「ファイル名」を確かめて「WAVで保存」。名前はスタイルから自動で入ります（自分で書き換えも可。空にすると元に戻ります）。イントロ付きループは <code>_intro</code> と <code>_loop</code> の2つのファイルになります。ブラウザのダウンロードフォルダに保存されます。あとで直せるように「曲データを保存」もしておくのがおすすめです（前のツールの曲データは読み込めません）。</li>
 		</ol>
 
 		<h2>ゲームに入れる方法</h2>
@@ -303,7 +311,13 @@
 			<li><b>BPM</b>：1分間の拍の数。大きいほど速い曲になります（タイトルは 80～100、ゲームは 140～180 くらいがおすすめ）。</li>
 			<li><b>小節</b>：1小節 = 4拍 = ピアノロールの16マス。</li>
 			<li><b>シード</b>：おまかせ生成のもとになる番号。同じ条件・同じシードなら同じ曲ができます。</li>
+			<li><b>拍子</b>：4/4 は1小節 16マス、3/4 は 12マス、6/8 は 12マス（3つずつのまとまり）。</li>
+			<li><b>スウィング</b>：裏の音を少し遅らせて、跳ねたリズムにします（6/8 では使えません）。</li>
+			<li><b>リバーブ</b>：響き。曲全体の大きさ・量・高音の減り方と、パートごとの送る量で決まります。</li>
+			<li><b>強さレベル</b>：曲の盛り上がりに合わせてパートを出し入れするための段階（1〜3）。「強さレベル別に保存」はまだ使えません。</li>
+			<li><b>急げ版</b>：同じ曲をテンポを上げて（1.1〜1.5倍）書き出したもの。残り時間が少ないとき用。ファイル名の後ろに <code>_hurry</code> が付きます。</li>
 		</ul>
+		<p class="hint">※ 区分05 で増えた項目の説明は仮です（あとで書き直します）。</p>
 	</article>
 </main>
 
@@ -706,6 +720,7 @@ function refreshSongInfo() {
 	const introSec = song.kind === 'introLoop' ? song.introBars * E.stepsPerBar(song) * stepDur() : 0;
 	const len = song.kind === 'jingle' ? `${sec.toFixed(1)}秒（ループしない）`
 		: introSec > 0 ? `イントロ ${introSec.toFixed(1)}秒＋ループ ${(sec - introSec).toFixed(1)}秒` : `${sec.toFixed(1)}秒でループ`;
+	refreshSave();
 	$('songInfo').textContent = `${len}　` +
 		(st ? `スタイル：${st.label}${g.bright ? '（明るめ）' : ''}　調：${E.KEY_NAMES[g.key]} ${E.SCALE_NAMES[g.scale] || ''}　シード：${g.seed}` : '');
 }
@@ -906,15 +921,63 @@ for (const [id, k] of [['rvSize', 'size'], ['rvWet', 'wet'], ['rvDamp', 'damp']]
 		changed();
 	});
 }
-$('fileName').addEventListener('change', () => { $('customRow').style.display = $('fileName').value === '__custom' ? '' : 'none'; });
-function fileBase() {
-	const v = $('fileName').value;
-	return v === '__custom' ? ($('customName').value.trim() || 'bgm_custom').replace(/[\\/:*?"<>|]/g, '_') : v;
+// ------------------------------------------------------------ ④ 保存（spec_detail §12）
+// ファイル名の既定：bgm_<スタイルID>、ジングルは jg_<ジャンル>_<名前>。人が書き換えたらそれを使う（空にすると既定に戻る）
+let fileNameAuto = true;
+function defaultFileBase() {
+	const g = (song && song.gen) || {};
+	const st = g.style && E.getStyle(g.style);
+	if (!st) return 'bgm_custom';
+	if (song.kind === 'jingle' || isJingleStyle(st)) {
+		const name = st.id.startsWith(st.genre + '_') ? st.id.slice(st.genre.length + 1) : st.id;
+		return `jg_${st.genre}_${name}`;
+	}
+	return 'bgm_' + st.id;
 }
-$('saveWav').addEventListener('click', () => {
-	const r = E.render(song);
-	download(fileBase() + '.wav', E.toWav(r.left, r.right), 'audio/wav');
-	toast(`${fileBase()}.wav を保存しました（${E.lengthSeconds(song).toFixed(1)}秒）。ゲームの Assets\\Sound に入れてください`);
+function fileBase() {
+	const v = $('fileName').value.trim().replace(/\.(wav|json)$/i, '');
+	return (v || defaultFileBase()).replace(/[\\/:*?"<>|\s]/g, '_');
+}
+// 種類ごとに書き出すファイル（イントロ付きループは _intro と _loop。イントロ 0 小節なら _loop だけ）
+function wavFiles(r, base) {
+	if (song.kind === 'introLoop') {
+		if (!r.intro || r.intro.left.length === 0) return [[base + '_loop.wav', r.loop || r]];
+		return [[base + '_intro.wav', r.intro], [base + '_loop.wav', r.loop]];
+	}
+	return [[base + '.wav', r]];
+}
+function hurryRate() {
+	const h = E.Engine.HURRY_RATE;
+	const v = Number($('hurryRate').value);
+	return Math.round(Math.max(h.min, Math.min(h.max, isFinite(v) && v > 0 ? v : h.def)) * 100) / 100;
+}
+function refreshSave() {
+	if (fileNameAuto) $('fileName').value = defaultFileBase();
+	const base = fileBase();
+	const names = wavFiles(song.kind === 'introLoop' && song.introBars > 0 ? { intro: { left: [0] } } : {}, base).map((f) => f[0]);
+	$('fileNameInfo').textContent = `保存するファイル：${names.join('、')}　急げ版：${names.map((n) => n.replace(base, base + '_hurry')).join('、')}`;
+	$('saveHurry').textContent = `急げ版を保存（テンポ×${hurryRate()}）`;
+}
+$('fileName').addEventListener('input', () => { fileNameAuto = $('fileName').value.trim() === ''; refreshSave(); });
+$('fileName').addEventListener('change', () => { if (!$('fileName').value.trim()) { fileNameAuto = true; refreshSave(); } });
+$('hurryRate').addEventListener('change', () => { $('hurryRate').value = hurryRate(); refreshSave(); });
+// 書き出しは重いことがあるので、先に知らせてから描く。複数ファイルは少しずつずらして保存する（ブラウザに止められにくくする）
+function exportWav(renderFn, base, label) {
+	toast('書き出しています…');
+	setTimeout(() => {
+		let r;
+		try { r = renderFn(); }
+		catch (e) { alert('書き出せませんでした：' + e.message); return; }
+		const files = wavFiles(r, base);
+		files.forEach(([name, a], i) => setTimeout(() => download(name, E.toWav(a.left, a.right), 'audio/wav'), i * 400));
+		const sec = r.left.length / r.sampleRate;
+		toast(`${label}${files.map((f) => f[0]).join(' と ')} を保存しました（${sec.toFixed(1)}秒）。ゲームの Assets\\Sound に入れてください`);
+	}, 30);
+}
+$('saveWav').addEventListener('click', () => exportWav(() => E.render(song), fileBase(), ''));
+$('saveHurry').addEventListener('click', () => {
+	const k = hurryRate();
+	exportWav(() => E.renderHurry(song, k), fileBase() + '_hurry', `急げ版（×${k}）：`);
 });
 $('saveJson').addEventListener('click', () => {
 	download(fileBase() + '.json', JSON.stringify(song, null, 1), 'application/json');
@@ -928,13 +991,20 @@ $('fileInput').addEventListener('change', () => {
 	reader.onload = () => {
 		try {
 			const raw = JSON.parse(reader.result);
-			const errs = E.validateSong(raw);  // version 1 は「古い形式なので読み込めません」
+			if (raw && (raw.version === 1 || (raw.version === undefined && Array.isArray(raw.tracks)))) {
+				alert('これは前のツール（version 1）の曲データなので読み込めません。\nこのツールで作り直してください。');
+				$('fileInput').value = '';
+				return;
+			}
+			const errs = E.validateSong(raw);
 			if (errs.length) throw new Error(errs.join('\n'));
 			if (song) snapshot();
 			song = E.normalizeSong(raw);
 			refreshSong();
 			const base = f.name.replace(/\.json$/i, '');
-			if ([...$('fileName').options].some((o) => o.value === base)) $('fileName').value = base;
+			fileNameAuto = base === defaultFileBase();
+			$('fileName').value = base;
+			refreshSave();
 			toast(`${f.name} を読み込みました`);
 		}
 		catch (e) { alert('読み込めませんでした：' + e.message); }
@@ -1374,7 +1444,8 @@ fillSelect($('meter'), Object.keys(E.METERS).map((m) => [m, m === '6/8' ? '6/8�
 fillSelect($('bars'), Array.from({ length: E.MAX_BARS / 4 }, (_, i) => [(i + 1) * 4, `${(i + 1) * 4}小節`]));
 fillSelect($('env'), [['', '楽器の既定']].concat(Object.entries(E.ENVS).map(([k, v]) => [k, v.label])));
 fillSelect($('addRole'), ROLE_IDS.map((r) => [r, `役割：${E.TRACK_NAMES[r]}`]));
-fillSelect($('fileName'), GAME_FILES.map((f) => [f, f + '.wav']).concat([['__custom', 'その他（名前を入力）']]));
+for (const f of GAME_FILES) { const o = document.createElement('option'); o.value = f; $('fileNameList').appendChild(o); }
+$('hurryRate').value = E.Engine.HURRY_RATE.def;
 $('seed').value = 101;
 fillSelect($('genBars'), Array.from({ length: E.MAX_BARS / 4 }, (_, i) => [(i + 1) * 4, `${(i + 1) * 4}小節`]));
 $('genBars').value = 8;
