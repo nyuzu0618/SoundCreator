@@ -1072,6 +1072,27 @@
 			},
 		},
 
+		// ---------------------------------------- ホラーのジングル：驚かし（高音と低音を一気に。短く切って残響だけ残す）
+		// 2拍（8ステップ）。全部の音を頭で同時に鳴らし、すぐ離す
+		chord_stinger: {
+			role: 'chord',
+			meters: { '4/4': { phrases: [[{ hits: [[0, 2]] }], [{ hits: [[0, 3]] }], [{ hits: [[0, 1], [1, 2]] }]] } },  // 高いクラスター。最後の型は2度打ち
+		},
+		pad_stinger: {
+			role: 'pad',
+			meters: { '4/4': { phrases: [[{ hits: [[0, 3]] }], [{ hits: [[0, 2]] }]] } },  // 中くらいの高さの不協和な和音
+		},
+		// 低音：主音と三全音、または主音と短2度（短9度）
+		pad_stinger_low: {
+			role: 'pad',
+			meters: { '4/4': { phrases: [[{ hits: [[0, 4]], drone: [0, 6] }], [{ hits: [[0, 4]], drone: [0, 13] }], [{ hits: [[0, 3]], drone: [0, 6, 13] }]] } },
+		},
+		// 11 ティンパニ・0 大太鼓・7 シンバルを頭で一緒に
+		perc_stinger: {
+			role: 'perc',
+			meters: { '4/4': { phrases: [[[[0, 11, 1], [0, 0, 1], [0, 7, 0.9]]], [[[0, 11, 1], [0, 7, 1], [2, 11, 0.6]]]] } },
+		},
+
 		// ---------------------------------------- ミステリー：推理（スウィング。跳ねは曲の swing で出すので、型は 8分を書く）
 		melody_deduce: {
 			role: 'melody',
@@ -1879,6 +1900,36 @@
 			levels: null,
 			bright: null,
 		},
+
+		// ---------------------------------------- ホラーのジングル（spec_detail §8）
+		// 驚かし：0.5〜2秒（2拍、BPM 100〜120 で 1.0〜1.2秒）。クラスターと三全音を高音・中音・低音で一気に鳴らし、すぐ切って残響だけ残す。
+		// 音の立ち上がりが速い楽器を使う（急に大きく）。最大音量は書き出しで 0.75 に揃う
+		{
+			id: 'jg_stinger', genre: 'horror', label: 'ホラー：驚かし（ジングル）',
+			kind: 'jingle', form: 'short', beats: 2, bpm: [100, 120], meters: ['4/4'], swing: 0,
+			scales: ['chromatic'],
+			progressions: ['icl', 'bIIcl', '#IVcl', 'itt'],
+			parts: [
+				{ role: 'chord', patterns: 'chord_stinger', range: [76, 88] },
+				{ role: 'pad', patterns: 'pad_stinger', range: [55, 67] },
+				{ role: 'pad', patterns: 'pad_stinger_low', range: [28, 39] },
+				{ role: 'perc', patterns: 'perc_stinger' },
+			],
+			palettes: {
+				// 生楽器風セット：高いピアノ風のクラスター・ブラスの不協和音・低いピアノ風の三全音・ティンパニとシンバル
+				acoustic: { chord: 'pianolike', pad: 'brass', pad2: 'pianolike', perc: 'kit_orchestral' },
+				chip: {
+					chord: { instrument: 'square', env: 'short' }, pad: { instrument: 'saw', env: 'short' },
+					pad2: { instrument: 'triangle', env: 'normal' }, perc: 'kit_chip',
+				},
+			},
+			mix: {
+				chord: { volume: 0.34, pan: 0.15, reverbSend: 0.65 }, pad: { volume: 0.26, pan: -0.15, reverbSend: 0.65 },
+				pad2: { volume: 0.45, reverbSend: 0.5 }, perc: { volume: 0.5, pan: 0, reverbSend: 0.55 },
+			},
+			levels: null,
+			bright: null,
+		},
 	];
 
 	// ジャンルの音色で鳴らすジングル（spec_detail §8）：RPG のジングルと同じ曲の作り方で、音色セットだけをアクション用に替えたスタイルを足す
@@ -1962,6 +2013,32 @@
 	};
 	addVariants(ACT_JINGLES, 'action', ['stg']);
 	addVariants(PZL_JINGLES, 'puzzle', ['casual']);
+	// ホラー用のゲームオーバー：合唱風・ストリングス・低いピアノ風（チップは細い矩形波とやわらかシンセ）
+	addVariants([
+		{
+			id: 'jg_hor_gameover', variantOf: 'jg_gameover', label: 'ホラー：ゲームオーバー（ジングル）',
+			palettes: {
+				acoustic: { melody: 'strings', pad: 'choir', bass: 'pianolike', perc: 'kit_orchestral' },
+				chip: {
+					melody: { instrument: 'pulse12', env: 'long' }, pad: { instrument: 'pad', env: 'soft' },
+					bass: { instrument: 'triangle', env: 'long' }, perc: 'kit_chip',
+				},
+			},
+		},
+	], 'horror');
+	// ミステリー用の発見：ビブラフォン・エレピの分散和音・パッド・ウッドベース風（mys_deduce と同じ系統）
+	addVariants([
+		{
+			id: 'jg_mys_discover', variantOf: 'jg_discover', label: 'ミステリー：発見・謎解き成功（ジングル）',
+			palettes: {
+				acoustic: { melody: 'vibraphone', arp: 'epiano', pad: 'synthpad', bass: 'pizzicato' },
+				chip: {
+					melody: { instrument: 'pulse12', env: 'normal' }, arp: { instrument: 'pulse25', env: 'short' },
+					pad: { instrument: 'pad', env: 'soft' }, bass: { instrument: 'triangle', env: 'normal' },
+				},
+			},
+		},
+	], 'mystery');
 
 	// 役割ごとのミックスの既定値（送り量は spec_detail §11）
 	const ROLE_MIX = {
