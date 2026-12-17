@@ -200,9 +200,19 @@
 		}
 		else bars = clampNum(Math.round((params.bars || 16) / 4) * 4, 4, 64);
 		const total = form === 'short' ? beatsLen * beat : bars * spb;
-		const labels = blockLabels(form, Math.ceil(bars / 4));
+		// イントロ（スタイルの kind が introLoop のとき。bars に含む）。既定は def.introBars（無ければ4）、params.introBars で上書き
+		// イントロは文字「I」のまとまりとして作る（進行は def.introProgressions、無ければ通常の候補から）
+		let introBars = 0;
+		if (form !== 'short' && def.kind === 'introLoop') {
+			introBars = params.introBars !== undefined && params.introBars !== null
+				? clampNum(Math.round(Number(params.introBars) || 0), 0, bars - 1)
+				: clampNum(def.introBars === undefined ? 4 : def.introBars, 0, Math.max(0, bars - 4));
+		}
+		const loopBars = bars - introBars;
+		const labels = blockLabels(form, Math.ceil(loopBars / 4));
 		const letters = [];
 		for (const lb of labels) if (!letters.includes(lb[0])) letters.push(lb[0]);
+		if (introBars) letters.push('I');
 
 		// 2. 和音進行（ブロックの文字ごと）
 		const progText = {};
@@ -214,12 +224,14 @@
 			const prng = R('prog');
 			const used = [];
 			for (const l of letters) {
+				if (l === 'I' && introBars) continue;
 				const rest = cands.filter((c) => !used.includes(c));
 				// 候補が足りなければ B（無ければ A）の進行を1小節ずらして使う
 				const t = rest.length ? pick(prng, rest) : rotateProgression(progText[letters[1]] || progText[letters[0]]);
 				used.push(t);
 				progText[l] = t;
 			}
+			if (introBars) progText.I = pick(prng, def.introProgressions || cands);
 		}
 		const progBars = {};
 		for (const l of letters) {
@@ -229,20 +241,24 @@
 		}
 		// 小節ごとの和音（1〜2個）。進行が4小節より長ければ、同じ文字のブロックが出るたびに続きを使う
 		const barChords = [];
+		for (let b = 0; b < introBars; b++) barChords.push(progBars.I[b % progBars.I.length]);
 		const seen = {};
 		labels.forEach((lb, bi) => {
 			const l = lb[0];
 			const occ = seen[l] || 0;
 			seen[l] = occ + 1;
-			for (let k = 0; k < 4 && bi * 4 + k < bars; k++) {
+			for (let k = 0; k < 4 && bi * 4 + k < loopBars; k++) {
 				const pb = progBars[l];
 				barChords.push(pb[(occ * 4 + k) % pb.length]);
 			}
 		});
 		const chordAt = (b, st) => { const cs = barChords[b]; return cs.length > 1 && st >= spb / 2 ? cs[1] : cs[0]; };
 		const chordPcs = (c) => c.tones.map((t) => pcOf(key + c.root + t));
-		const letterOfBar = (b) => labels[Math.floor(b / 4)][0];
-		const labelOfBar = (b) => labels[Math.floor(b / 4)];
+		const labelOfBar = (b) => (b < introBars ? 'I' : labels[Math.floor((b - introBars) / 4)]);
+		const letterOfBar = (b) => labelOfBar(b)[0];
+		// まとまり（4小節）の中の位置 0〜3。イントロとループ部分はそれぞれ頭から数える
+		const posOf = (b) => (b < introBars ? b : b - introBars) % 4;
+		const blockEnd = (b) => posOf(b) === 3 || b === introBars - 1;
 
 		// 3. パート（役割と型から作る。パートごとに別の乱数）
 		const paletteName = (BR.palette && def.palettes[BR.palette]) ? BR.palette
@@ -282,10 +298,10 @@
 				const mid = pool[Math.floor(pool.length / 2)];
 				let prev = mid;
 				for (let b = 0; b < bars; b++) {
-					const lb = labelOfBar(b), letter = lb[0], k = b % 4;
+					const lb = labelOfBar(b), letter = lb[0], k = posOf(b);
 					const varied = k === 3 && lb !== letter;
 					const r = makeRng(hash('mel', ps[part.id], varied ? lb : letter, k));
-					const isEnd = k === 3 || b === bars - 1;
+					const isEnd = blockEnd(b) || b === bars - 1;
 					const rhythm = isEnd && !varied && part.pat.ending ? part.pat.ending : pick(r, part.pat.items);
 					if (k === 0) prev = nearest(pool, mid + 2 * (letters.indexOf(letter) % 3))[0];
 					rhythm.forEach(([st, len], ni) => {
@@ -315,7 +331,7 @@
 				let prev = Math.round((part.range[0] + part.range[1]) / 2);
 				for (let b = 0; b < bars; b++) {
 					const lb = labelOfBar(b), letter = lb[0];
-					const rhythm = b % 4 === 3 && lb === letter && part.pat.ending ? part.pat.ending : picks[letter];
+					const rhythm = blockEnd(b) && lb === letter && part.pat.ending ? part.pat.ending : picks[letter];
 					for (const [st, len] of rhythm) {
 						const s = b * spb + st;
 						if (onsets.has(s)) continue;
@@ -346,7 +362,7 @@
 				const rng = makeRng(hash('bass', ps[part.id]));
 				const picks = pickByLetter(rng, part.pat.items);
 				for (let b = 0; b < bars; b++) {
-					const toNext = b % 4 === 3 && rng() < 0.5;  // まとまりの終わりで次の和音へつなぐ
+					const toNext = blockEnd(b) && rng() < 0.5;  // まとまりの終わりで次の和音へつなぐ
 					for (const [st, len, semi] of picks[letterOfBar(b)]) {
 						const c = chordAt(b, st);
 						const root = part.range[0] + pcOf(key + c.root - part.range[0]);
@@ -382,7 +398,7 @@
 			const fills = part.pat.fills || [];
 			const withFill = rng() < 0.8;
 			for (let b = 0; b < bars; b++) {
-				const fill = withFill && b % 4 === 3 && fills.length > 0;
+				const fill = withFill && blockEnd(b) && fills.length > 0;
 				for (const [st, p, v] of picks[letterOfBar(b)]) if (!(fill && p !== 0 && st >= fills[0][0])) push(part.notes, b * spb + st, 1, p, v);
 				if (fill) for (const [st, p, v] of fills) push(part.notes, b * spb + st, 1, p, v);
 			}
@@ -391,6 +407,26 @@
 		const melodyPart = partList.find((p) => p.role === 'melody');
 		for (const p of partList) if (p.role !== 'counter') makers[p.role](p);
 		for (const p of partList) if (p.role === 'counter') makers.counter(p, melodyPart);
+		// 段階ごとに楽器を足す：パートの enter（小節の数／'loop' ループ部分の頭／{ loop: n } ループ部分の頭から n 小節後）より前の音を消す
+		for (const p of partList) {
+			const e = p.def.enter;
+			if (e === undefined || e === null) continue;
+			const eb = e === 'loop' ? introBars : typeof e === 'object' ? introBars + (Math.round(Number(e.loop)) || 0) : Math.round(Number(e)) || 0;
+			const from = clampNum(eb, 0, bars - 1) * spb;
+			if (from > 0) p.notes = p.notes.filter((n) => n.s >= from);
+		}
+		// 転調：def.modulate = [{ at（ループ部分の中の位置 0〜1。4小節単位に丸める）, semitones }]。その小節から後の音を上げる（打楽器は除く）
+		const keyChanges = [];
+		for (const m of def.modulate || []) {
+			const mb = introBars + Math.round(loopBars * clampNum(Number(m.at) || 0, 0, 1) / 4) * 4;
+			const semi = Math.round(Number(m.semitones) || 0);
+			if (mb <= introBars || mb >= bars || !semi) continue;
+			keyChanges.push({ bar: mb, semitones: semi });
+			for (const p of partList) {
+				if (p.role === 'drums' || p.role === 'perc') continue;
+				for (const n of p.notes) if (n.s >= mb * spb) n.p += semi;
+			}
+		}
 		for (const p of partList) p.notes.sort((a, b) => a.s - b.s || a.p - b.p);
 
 		// 4. 音色セットとミックス
@@ -413,13 +449,14 @@
 		if (bright) gen.bright = true;
 		if (params.progression) gen.progression = params.progression;
 		if (params.optional === false) gen.optional = false;
+		if (keyChanges.length) gen.keyChanges = keyChanges;
 		return {
 			version: 2,
 			name: params.name || def.label,
 			kind: form === 'short' ? 'jingle' : (def.kind || 'loop'),
 			bpm, meter, swing, bars,
 			beats: beatsLen,
-			introBars: 0,
+			introBars,
 			master: 0.9,
 			reverb: { size: 0.5, damp: 0.5, wet: 0.25 },
 			gen,
@@ -434,6 +471,7 @@
 			style: g.style, key: g.key, scale: g.scale, seed: g.seed, partSeeds: g.partSeeds, palette: g.palette, bright: !!g.bright,
 			progression: g.progression, optional: g.optional, bpm: song.bpm, meter: song.meter, swing: song.swing,
 			bars: song.bars, beats: song.beats, name: song.name,
+			introBars: song.kind === 'introLoop' ? song.introBars : undefined,  // イントロ付きのスタイルのときだけ使う
 		}, extra);
 	}
 

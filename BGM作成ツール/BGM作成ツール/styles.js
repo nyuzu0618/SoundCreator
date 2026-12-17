@@ -230,6 +230,251 @@
 				},
 			},
 		},
+
+		// ---------------------------------------- RPG：タイトル（控えめ、和音を伸ばす）
+		melody_title: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [[[0, 8], [8, 4], [12, 4]], [[0, 4], [4, 4], [8, 8]], [[0, 6], [6, 2], [8, 8]], [[0, 12], [12, 2], [14, 2]]],
+					ending: [[0, 16]],
+				},
+			},
+		},
+		arp_title: {
+			role: 'arp',
+			meters: {
+				'4/4': { items: [{ step: 2, seq: [0, 1, 2, 3, 4, 3, 2, 1] }, { step: 2, seq: [0, 2, 3, 4, 3, 2, 1, 2] }, { step: 4, seq: [0, 1, 2, 3] }] },
+			},
+		},
+		bass_title: {
+			role: 'bass',
+			meters: { '4/4': { items: [[[0, 16, 0]], [[0, 8, 0], [8, 8, 7]], [[0, 12, 0], [12, 4, 7]]] } },
+		},
+		drums_title: {
+			role: 'drums',
+			meters: {
+				'4/4': {
+					// 11 ティンパニ・7 クラッシュ・0 キック・8 ライド（ごく控えめ）
+					items: [[[0, 11, 0.55], [8, 11, 0.35]], [[0, 0, 0.5], [8, 0, 0.35], [4, 8, 0.15], [12, 8, 0.15]], [[0, 11, 0.5]]],
+					fills: [[12, 11, 0.35], [13, 11, 0.42], [14, 11, 0.5], [15, 11, 0.6]],
+				},
+			},
+		},
+
+		// ---------------------------------------- RPG：町・村（3/4 はワルツ、4/4 は跳ねる8分＝付点8分＋16分）
+		melody_town: {
+			role: 'melody',
+			meters: {
+				'3/4': {
+					items: [[[0, 8], [8, 4]], [[0, 4], [4, 4], [8, 4]], [[0, 6], [6, 2], [8, 4]], [[0, 4], [4, 8]]],
+					ending: [[0, 12]],
+				},
+				'4/4': {
+					items: [
+						[[0, 3], [3, 1], [4, 3], [7, 1], [8, 4], [12, 4]], [[0, 4], [4, 3], [7, 1], [8, 3], [11, 1], [12, 4]],
+						[[0, 3], [3, 1], [4, 4], [8, 3], [11, 1], [12, 2], [14, 2]], [[0, 6], [6, 2], [8, 3], [11, 1], [12, 4]],
+					],
+					ending: [[0, 4], [4, 4], [8, 8]],
+				},
+			},
+		},
+		counter_town: {
+			role: 'counter',
+			meters: {
+				'3/4': { items: [[[4, 4], [8, 4]], [[4, 8]], [[2, 2], [4, 4], [8, 4]]], ending: [[4, 8]] },
+				'4/4': {
+					items: [[[2, 4], [6, 2], [10, 6]], [[4, 3], [7, 1], [12, 4]], [[2, 6], [14, 2]], [[6, 4], [10, 2], [12, 4]]],
+					ending: [[2, 6], [10, 6]],
+				},
+			},
+		},
+		chord_town: {
+			role: 'chord',
+			meters: {
+				'3/4': { items: [{ hits: [[4, 3], [8, 3]] }, { hits: [[4, 2], [8, 2], [10, 2]] }, { step: 2, seq: [0, 2, 1, 2, 1, 2] }] },
+				'4/4': {
+					items: [
+						{ hits: [[0, 3], [3, 1], [4, 3], [7, 1], [8, 3], [11, 1], [12, 3], [15, 1]] },
+						{ hits: [[2, 2], [6, 2], [10, 2], [14, 2]] }, { hits: [[0, 3], [4, 3], [7, 1], [8, 3], [12, 3], [15, 1]] },
+					],
+				},
+			},
+		},
+		bass_town: {
+			role: 'bass',
+			meters: {
+				'3/4': { items: [[[0, 4, 0]], [[0, 3, 0], [8, 3, 7]], [[0, 4, 0], [8, 4, 12]]] },
+				'4/4': {
+					items: [
+						[[0, 3, 0], [4, 3, 7], [8, 3, 0], [12, 3, 7]], [[0, 3, 0], [3, 1, 0], [4, 4, 7], [8, 3, 12], [11, 1, 12], [12, 4, 7]],
+						[[0, 4, 0], [6, 2, 7], [8, 4, 12], [12, 4, 7]],
+					],
+				},
+			},
+		},
+		drums_town: {
+			role: 'drums',
+			meters: {
+				// 10 リム・12 シェイカー
+				'3/4': {
+					items: [
+						[[0, 0, 0.6], [4, 2, 0.3], [8, 2, 0.3]], [[0, 0, 0.6], [4, 10, 0.3], [8, 10, 0.3], [10, 2, 0.2]],
+						[[0, 0, 0.6], [4, 12, 0.3], [6, 12, 0.2], [8, 12, 0.3], [10, 12, 0.2]],
+					],
+					fills: [[6, 1, 0.35], [8, 1, 0.45], [10, 1, 0.55]],
+				},
+				'4/4': {
+					items: [
+						kit({ k: [[0, 0.65], [8, 0.55]], s: [[4, 0.4], [12, 0.4]], h: [0, 3, 4, 7, 8, 11, 12, 15].map((x) => [x, x % 4 ? 0.18 : 0.3]) }),
+						[[0, 0, 0.65], [8, 0, 0.55], [4, 10, 0.35], [12, 10, 0.35], ...[0, 3, 4, 7, 8, 11, 12, 15].map((x) => [x, 12, x % 4 ? 0.18 : 0.28])],
+					],
+					fills: [[12, 1, 0.4], [14, 1, 0.5], [15, 1, 0.6]],
+				},
+			},
+		},
+
+		// ---------------------------------------- RPG：フィールド・冒険（16ビート、ストリングスの刻み）
+		melody_field: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 6], [6, 2], [8, 4], [12, 2], [14, 2]], [[0, 2], [2, 2], [4, 4], [8, 6], [14, 2]],
+						[[0, 4], [4, 2], [6, 2], [8, 2], [10, 2], [12, 4]], [[0, 3], [3, 3], [6, 2], [8, 8]],
+					],
+					ending: [[0, 4], [4, 4], [8, 8]],
+				},
+			},
+		},
+		chord_field: {
+			role: 'chord',
+			meters: {
+				'4/4': {
+					items: [
+						{ hits: [0, 2, 4, 6, 8, 10, 12, 14].map((x) => [x, 2]) }, { hits: [...Array(16).keys()].map((x) => [x, 1]) },
+						{ hits: [[0, 3], [3, 3], [6, 2], [8, 3], [11, 3], [14, 2]] },
+					],
+				},
+			},
+		},
+		bass_field: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2, 0], [2, 2, 0], [4, 2, 12], [6, 2, 0], [8, 2, 0], [10, 2, 0], [12, 2, 12], [14, 2, 7]],
+						[[0, 3, 0], [3, 3, 0], [6, 2, 7], [8, 3, 0], [11, 3, 0], [14, 2, 7]],
+						[[0, 2, 0], [2, 2, 7], [4, 2, 12], [6, 2, 7], [8, 2, 0], [10, 2, 7], [12, 2, 12], [14, 2, 7]],
+					],
+				},
+			},
+		},
+		drums_field: {
+			role: 'drums',
+			meters: {
+				'4/4': {
+					items: [
+						kit({ k: [[0, 1], [6, 0.6], [8, 0.9], [10, 0.5]], s: [[4, 0.85], [12, 0.85]], h: [...Array(16).keys()].map((x) => [x, x % 2 ? 0.18 : 0.35]) }),
+						kit({ k: [[0, 1], [3, 0.6], [8, 0.9], [11, 0.6]], s: [[4, 0.85], [12, 0.85], [15, 0.4]], h: [...Array(16).keys()].map((x) => [x, x % 2 ? 0.18 : 0.35]) }),
+					],
+					// 6 ハイタム・5 ミッドタム・4 ロータム
+					fills: [[8, 6, 0.6], [10, 6, 0.65], [12, 5, 0.7], [13, 5, 0.7], [14, 4, 0.8], [15, 4, 0.85]],
+				},
+			},
+		},
+
+		// ---------------------------------------- RPG：ダンジョン（低音の持続、まばらな打楽器。6/8 は2拍子の三連の感じ）
+		melody_dungeon: {
+			role: 'melody',
+			meters: {
+				'4/4': { items: [[[0, 8], [8, 8]], [[0, 6], [6, 2], [8, 8]], [[0, 4], [4, 4], [8, 4], [12, 4]], [[0, 12], [12, 4]]], ending: [[0, 16]] },
+				'6/8': { items: [[[0, 6], [6, 6]], [[0, 4], [4, 2], [6, 6]], [[0, 2], [2, 2], [4, 2], [6, 6]], [[0, 6], [6, 4], [10, 2]]], ending: [[0, 12]] },
+			},
+		},
+		counter_dungeon: {
+			role: 'counter',
+			meters: {
+				'4/4': { items: [[[4, 4], [12, 4]], [[6, 6]], [[2, 6], [10, 6]]], ending: [[4, 12]] },
+				'6/8': { items: [[[2, 4], [8, 4]], [[6, 6]], [[4, 2], [8, 4]]], ending: [[2, 10]] },
+			},
+		},
+		pad_dungeon: {
+			role: 'pad',
+			meters: {
+				'4/4': { items: [{ hits: [[0, 16]] }, { hits: [[0, 8], [8, 8]] }] },
+				'6/8': { items: [{ hits: [[0, 12]] }, { hits: [[0, 6], [6, 6]] }] },
+			},
+		},
+		pad_drone: {
+			role: 'pad',
+			meters: {
+				'4/4': { drone: true, items: [{ hits: [[0, 16]] }] },
+				'6/8': { drone: true, items: [{ hits: [[0, 12]] }] },
+			},
+		},
+		bass_dungeon: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 4, 0], [4, 2, 0], [6, 2, 7], [8, 4, 0], [12, 4, 0]],
+						[[0, 2, 0], [2, 2, 0], [4, 2, 12], [6, 2, 0], [8, 2, 0], [10, 2, 0], [12, 2, 12], [14, 2, 0]],
+						[[0, 6, 0], [6, 2, 0], [8, 6, 0], [14, 2, 7]],
+					],
+				},
+				'6/8': {
+					items: [
+						[[0, 4, 0], [4, 2, 0], [6, 4, 0], [10, 2, 7]], [[0, 6, 0], [6, 6, 7]],
+						[[0, 2, 0], [2, 2, 12], [4, 2, 0], [6, 2, 0], [8, 2, 12], [10, 2, 7]],
+					],
+				},
+			},
+		},
+		perc_dungeon: {
+			role: 'perc',
+			meters: {
+				// 11 ティンパニ・0 キック・4 ロータム
+				'4/4': { items: [[[0, 11, 0.4]], [[0, 0, 0.4], [10, 4, 0.25]], [[8, 4, 0.3]]], fills: [[12, 4, 0.3], [14, 4, 0.35]] },
+				'6/8': { items: [[[0, 11, 0.4]], [[0, 0, 0.4], [9, 4, 0.25]], [[6, 4, 0.3]]], fills: [[8, 4, 0.3], [10, 4, 0.35]] },
+			},
+		},
+
+		// ---------------------------------------- RPG：戦闘・ボス（疾走する8分ベース、16分の刻み。ボスは半音の動き）
+		bass_battle: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[0, 2, 4, 6, 8, 10, 12, 14].map((x) => [x, 2, 0]),
+						[0, 2, 4, 6, 8, 10, 12, 14].map((x, i) => [x, 2, i % 2 ? 12 : 0]),
+						[[0, 2, 0], [2, 2, 0], [4, 2, 12], [6, 2, 0], [8, 2, 0], [10, 2, 0], [12, 2, 10], [14, 2, 12]],
+					],
+				},
+			},
+		},
+		bass_boss: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2, 0], [2, 2, 0], [4, 2, 1], [6, 2, 0], [8, 2, 0], [10, 2, 0], [12, 2, 1], [14, 2, 0]],
+						[[0, 2, 0], [2, 2, 12], [4, 2, 0], [6, 2, 13], [8, 2, 0], [10, 2, 12], [12, 2, 11], [14, 2, 12]],
+						[[0, 3, 0], [3, 3, 0], [6, 2, 1], [8, 3, 0], [11, 3, 0], [14, 2, 6]],
+					],
+				},
+			},
+		},
+		perc_battle: {
+			role: 'perc',
+			meters: {
+				// 11 ティンパニ・7 クラッシュ
+				'4/4': {
+					items: [[[0, 11, 0.5], [8, 11, 0.4]], [[0, 11, 0.5], [6, 11, 0.35], [8, 11, 0.45]], [[0, 7, 0.35], [0, 11, 0.5], [10, 11, 0.4]]],
+					fills: [[12, 11, 0.4], [13, 11, 0.5], [14, 11, 0.6], [15, 11, 0.7]],
+				},
+			},
+		},
 	};
 	// { k キック, s スネア, h ハイハット, o オープンハイハット: [[ステップ, 強さ]] } → [[ステップ, キット番号, 強さ]]
 	function kit(d) {
@@ -348,6 +593,174 @@
 			levels: null,
 			bright: { progressions: ['I V vi IV', 'I vi IV V', 'I IV V V', 'IV V I I', 'I V IV V'], scales: ['major'], bpmAdd: 8, rangeUp: 3, palette: 'chip_bright' },
 		},
+		// ---------------------------------------- RPG（spec_detail §7）
+		{
+			id: 'rpg_title', genre: 'rpg', label: 'RPG：タイトル',
+			kind: 'loop', bpm: [80, 100], meters: ['4/4'], swing: 0,
+			scales: ['major'],
+			progressions: ['I V vi IV', 'IV V iii vi', 'I vi IV V', 'vi IV I V', 'IV V I I'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_title', range: [62, 81] },
+				{ role: 'counter', patterns: 'counter_simple', range: [55, 74], optional: true },
+				{ role: 'pad', patterns: 'pad_whole', range: [48, 67] },
+				{ role: 'arp', patterns: 'arp_title', range: [55, 79] },
+				{ role: 'bass', patterns: 'bass_title', range: [36, 50] },
+				{ role: 'drums', patterns: 'drums_title' },
+			],
+			palettes: {
+				acoustic: { melody: 'brass', counter: 'strings', pad: 'strings', arp: 'harp', bass: 'strings', drums: 'kit_orchestral' },
+				chip: {
+					melody: { instrument: 'square', env: 'long' }, counter: { instrument: 'triangle', env: 'long' },
+					pad: { instrument: 'pulse12', env: 'soft' }, arp: { instrument: 'triangle', env: 'short' },
+					bass: { instrument: 'triangle', env: 'long' }, drums: 'kit_chip',
+				},
+			},
+			mix: {
+				melody: { volume: 0.42 }, counter: { volume: 0.24 }, pad: { volume: 0.2, reverbSend: 0.5 }, arp: { volume: 0.2 },
+				bass: { volume: 0.42 }, drums: { volume: 0.3 },
+			},
+			levels: null,
+			bright: { progressions: ['I V vi IV', 'IV V I I', 'I IV V I', 'I vi IV V'], scales: ['major'], bpmAdd: 6, rangeUp: 2 },
+		},
+		{
+			id: 'rpg_town', genre: 'rpg', label: 'RPG：町・村',
+			kind: 'loop', bpm: [90, 120], meters: ['3/4', '4/4'], swing: 0,  // 4/4 の跳ねは型のリズム（付点8分＋16分）で出す
+			scales: ['major', 'lydian'],
+			progressions: ['I IV V I', 'IV V iii vi', 'I vi IV V', 'I IV I V', 'I II IV I'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_town', range: [67, 88] },
+				{ role: 'counter', patterns: 'counter_town', range: [55, 74], optional: true },
+				{ role: 'chord', patterns: 'chord_town', range: [52, 69] },
+				{ role: 'bass', patterns: 'bass_town', range: [36, 52] },
+				{ role: 'drums', patterns: 'drums_town' },
+			],
+			palettes: {
+				acoustic: { melody: 'flute', counter: 'harp', chord: 'guitar', bass: 'pizzicato', drums: 'kit_standard' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'normal' }, counter: { instrument: 'triangle', env: 'normal' },
+					chord: { instrument: 'pulse12', env: 'short' }, bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.42 }, counter: { volume: 0.26 }, chord: { volume: 0.24 }, bass: { volume: 0.5 }, drums: { volume: 0.3 } },
+			levels: null,
+			bright: { progressions: ['I IV V I', 'I vi IV V', 'I IV I V', 'IV V I I'], scales: ['major'], bpmAdd: 6, rangeUp: 2 },
+		},
+		{
+			id: 'rpg_field', genre: 'rpg', label: 'RPG：フィールド・冒険',
+			kind: 'loop', bpm: [110, 140], meters: ['4/4'], swing: 0,
+			scales: ['major', 'mixolydian'],
+			progressions: ['I bVII IV I', 'I IV bVII IV', 'I V bVII IV', 'vi IV V I', 'IV bVII I I'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_field', range: [62, 83] },
+				{ role: 'counter', patterns: 'counter_simple', range: [55, 74], optional: true },
+				{ role: 'chord', patterns: 'chord_field', range: [50, 67] },
+				{ role: 'bass', patterns: 'bass_field', range: [36, 50] },
+				{ role: 'drums', patterns: 'drums_field' },
+			],
+			palettes: {
+				acoustic: { melody: 'brass', counter: 'clarinet', chord: 'strings', bass: 'pizzicato', drums: 'kit_standard' },
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, counter: { instrument: 'triangle', env: 'normal' },
+					chord: { instrument: 'pulse25', env: 'short' }, bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.42 }, counter: { volume: 0.26 }, chord: { volume: 0.22 }, bass: { volume: 0.55 }, drums: { volume: 0.45 } },
+			levels: null,
+			bright: { progressions: ['I IV V I', 'I V vi IV', 'IV V I I', 'I bVII IV I'], scales: ['major'], bpmAdd: 6, rangeUp: 2 },
+		},
+		{
+			id: 'rpg_dungeon', genre: 'rpg', label: 'RPG：ダンジョン',
+			kind: 'loop', bpm: [70, 100], meters: ['4/4', '6/8'], swing: 0,
+			scales: ['minor', 'dorian', 'phrygian'],
+			progressions: ['i bVII bVI bVII', 'i i bVI bVII', 'i bVI bVII i', 'i iv i bVII', 'i bII i i'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_dungeon', range: [60, 79] },
+				{ role: 'counter', patterns: 'counter_dungeon', range: [55, 72], optional: true },
+				{ role: 'pad', patterns: 'pad_dungeon', range: [48, 64] },
+				{ role: 'pad', patterns: 'pad_drone', range: [36, 47] },
+				{ role: 'bass', patterns: 'bass_dungeon', range: [33, 45] },
+				{ role: 'perc', patterns: 'perc_dungeon' },
+			],
+			palettes: {
+				acoustic: { melody: 'tubularbell', counter: 'clarinet', pad: 'synthpad', pad2: 'strings', bass: 'pianolike', perc: 'kit_orchestral' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'long' }, counter: { instrument: 'triangle', env: 'long' },
+					pad: { instrument: 'pad', env: 'soft' }, pad2: { instrument: 'triangle', env: 'long' },
+					bass: { instrument: 'triangle', env: 'normal' }, perc: 'kit_chip',
+				},
+			},
+			mix: {
+				melody: { volume: 0.4 }, counter: { volume: 0.22 }, pad: { volume: 0.2, reverbSend: 0.5 }, pad2: { volume: 0.22, reverbSend: 0.3 },
+				bass: { volume: 0.45 }, perc: { volume: 0.35, pan: 0.15 },
+			},
+			levels: null,
+			bright: { progressions: ['i bVII bVI bVII', 'i bVI bIII bVII', 'i iv bVII i'], scales: ['dorian'], bpmAdd: 6, rangeUp: 2 },
+		},
+		{
+			id: 'rpg_battle', genre: 'rpg', label: 'RPG：戦闘',
+			kind: 'loop', bpm: [140, 180], meters: ['4/4'], swing: 0,
+			scales: ['minor'],
+			progressions: ['i bVI bVII i', 'i bVI bVII v', 'i iv bVI bVII', 'i bII i bVII', 'i bVI iv V'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_intense', range: [62, 82] },
+				{ role: 'counter', patterns: 'counter_simple', range: [55, 72], optional: true },
+				{ role: 'chord', patterns: 'chord_intense', range: [50, 67] },
+				{ role: 'bass', patterns: 'bass_battle', range: [33, 47] },
+				{ role: 'drums', patterns: 'drums_intense' },
+				{ role: 'perc', patterns: 'perc_battle' },
+			],
+			palettes: {
+				acoustic: { melody: 'brass', counter: 'strings', chord: 'strings', bass: 'pianolike', drums: 'kit_standard', perc: 'kit_orchestral' },
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, counter: { instrument: 'pulse25', env: 'normal' },
+					chord: { instrument: 'pulse12', env: 'short' }, bass: { instrument: 'saw', env: 'short' }, drums: 'kit_chip', perc: 'kit_chip',
+				},
+			},
+			mix: {
+				melody: { volume: 0.4 }, counter: { volume: 0.22 }, chord: { volume: 0.2 }, bass: { volume: 0.5 },
+				drums: { volume: 0.55 }, perc: { volume: 0.35, pan: -0.2 },
+			},
+			levels: null,
+			bright: { progressions: ['i bVI bVII i', 'bVI bVII i i', 'i bVII bVI bVII'], scales: ['dorian'], bpmAdd: 6, rangeUp: 2 },
+		},
+		// ボス：イントロ4小節（イントロは持続音・ベース→ティンパニの順に入り、ループ部分で全員）。ループ部分の途中で半音上へ転調
+		{
+			id: 'rpg_boss', genre: 'rpg', label: 'RPG：ボス',
+			kind: 'introLoop', introBars: 4, bpm: [150, 180], meters: ['4/4'], swing: 0,
+			scales: ['harmonicMinor', 'phrygian'],
+			progressions: ['i bII i V', 'i bVI bII V', 'i iv bII i', 'i bVI iv V', 'i bII bVII i'],
+			introProgressions: ['i i bII bII', 'i bII i V', 'i i i V'],
+			modulate: [{ at: 0.5, semitones: 1 }],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_intense', range: [62, 81], enter: 'loop' },
+				{ role: 'counter', patterns: 'counter_simple', range: [55, 72], optional: true, enter: { loop: 4 } },
+				{ role: 'chord', patterns: 'chord_intense', range: [50, 66], enter: 'loop' },
+				{ role: 'pad', patterns: 'pad_whole', range: [48, 64] },
+				{ role: 'bass', patterns: 'bass_boss', range: [33, 46] },
+				{ role: 'drums', patterns: 'drums_intense', enter: 'loop' },
+				{ role: 'perc', patterns: 'perc_battle', enter: 2 },
+			],
+			palettes: {
+				acoustic: { melody: 'brass', counter: 'strings', chord: 'organ', pad: 'choir', bass: 'pianolike', drums: 'kit_standard', perc: 'kit_orchestral' },
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, counter: { instrument: 'pulse25', env: 'normal' },
+					chord: { instrument: 'pulse12', env: 'short' }, pad: { instrument: 'square', env: 'soft' },
+					bass: { instrument: 'saw', env: 'short' }, drums: 'kit_chip', perc: 'kit_chip',
+				},
+			},
+			mix: {
+				melody: { volume: 0.4 }, counter: { volume: 0.22 }, chord: { volume: 0.18 }, pad: { volume: 0.18, reverbSend: 0.45 },
+				bass: { volume: 0.5 }, drums: { volume: 0.55 }, perc: { volume: 0.35, pan: -0.2 },
+			},
+			levels: null,
+			bright: null,
+		},
 	];
 
 	// 役割ごとのミックスの既定値（送り量は spec_detail §11）
@@ -401,7 +814,17 @@
 				if (!lib) { errs.push(`${id}：型「${p.patterns}」がありません`); continue; }
 				if (lib.role !== p.role) errs.push(`${id}：型「${p.patterns}」は ${lib.role} 用です（${p.role} に使っています）`);
 				for (const m of def.meters || []) if (!lib.meters[m]) errs.push(`${id}：型「${p.patterns}」に ${m} の型がありません`);
+				// enter（段階ごとに楽器を足す）：小節の数／'loop'／{ loop: 小節の数 }
+				const e = p.enter;
+				if (e !== undefined && e !== null && !(e === 'loop' || (typeof e === 'number' && e >= 0) || (typeof e === 'object' && Number(e.loop) >= 0))) {
+					errs.push(`${id}：パート ${p.role} の enter「${JSON.stringify(e)}」は使えません（小節の数 / 'loop' / { loop: 小節の数 }）`);
+				}
 			}
+		}
+		if (def.kind === 'introLoop' && def.introBars !== undefined && !(def.introBars >= 0)) errs.push(`${id}：introBars は0以上の小節の数です`);
+		if (def.modulate !== undefined) {
+			if (!Array.isArray(def.modulate)) errs.push(`${id}：modulate は [{ at, semitones }] の配列です`);
+			else for (const m of def.modulate) if (!(m && m.at >= 0 && m.at <= 1 && Number.isFinite(m.semitones))) errs.push(`${id}：modulate の値が違います（at は 0〜1、semitones は半音の数）`);
 		}
 		if (!def.palettes || !Object.keys(def.palettes).length) errs.push(`${id}：palettes がありません`);
 		return errs;
