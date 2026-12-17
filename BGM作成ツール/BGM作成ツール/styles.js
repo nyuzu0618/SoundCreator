@@ -940,6 +940,41 @@
 				},
 			},
 		},
+
+		// ---------------------------------------- パズル/カジュアルのジングル：発見・謎解き成功（上行の分散和音、きらきらしたアルペジオ、高音で余韻）
+		// 1小節（beats 4）。メロディは和音の音で上がり、最後の音も上へ開いたまま伸ばす
+		melody_discover: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					contour: 'up', endOn: 'up',
+					phrases: [
+						[[[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [6, 10]]],
+						[[[0, 2], [2, 2], [4, 2], [6, 10]]],
+						[[[0, 1], [1, 1], [2, 2], [4, 2], [6, 10]]],
+					],
+				},
+			},
+		},
+		arp_discover: {
+			role: 'arp',
+			meters: {
+				'4/4': {
+					phrases: [
+						[{ step: 1, seq: [0, 1, 2, 3, 4, 5, 6, 7] }],
+						[{ step: 1, seq: [0, 1, 2, 3, 4, 5, 6, 5, 4, 5, 6, 7, 6, 7, 6, 7] }],
+					],
+				},
+			},
+		},
+		pad_discover: {
+			role: 'pad',
+			meters: { '4/4': { phrases: [[{ hits: [[0, 10]] }]] } },  // 最後はメロディの高い音だけを残す
+		},
+		bass_discover: {
+			role: 'bass',
+			meters: { '4/4': { phrases: [[[[0, 8, 0]]], [[[0, 4, 0], [8, 8, 0]]]] } },
+		},
 	};
 	// ドラムの小節の型ごとに、64小節（16ブロック）分の並びを作る。4小節目ごとにフィル（fills の最初のステップから先はキックだけ残す）
 	function fillEvery4(items, fills) {
@@ -1584,6 +1619,33 @@
 			levels: null,
 			bright: { progressions: ['Iadd9 IVadd9 Iadd9 V', 'Imaj7 vi7 IVmaj7 V', 'IVmaj7 V Iadd9 Iadd9'], scales: ['major'], bpmAdd: 6, rangeUp: 2 },
 		},
+
+		// ---------------------------------------- パズル/カジュアルのジングル（spec_detail §8）
+		{
+			id: 'jg_discover', genre: 'puzzle', alsoIn: ['casual'], label: 'パズル/カジュアル：発見・謎解き成功（ジングル）',
+			kind: 'jingle', form: 'short', beats: 4, bpm: [126, 144], meters: ['4/4'], swing: 0,
+			scales: ['major'],
+			progressions: ['I', 'Iadd9', 'IV-I', 'IVadd9-Iadd9'],
+			parts: [
+				{ role: 'melody', patterns: 'melody_discover', range: [64, 89] },
+				{ role: 'arp', patterns: 'arp_discover', range: [57, 76] },  // 和音の一番下の音の範囲（上へ2オクターブほど広がる）
+				{ role: 'pad', patterns: 'pad_discover', range: [60, 76] },
+				{ role: 'bass', patterns: 'bass_discover', range: [40, 52] },
+			],
+			palettes: {
+				acoustic: { melody: 'vibraphone', arp: 'harp', pad: 'synthpad', bass: 'pizzicato' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'normal' }, arp: { instrument: 'bell', env: 'normal' },
+					pad: { instrument: 'pad', env: 'soft' }, bass: { instrument: 'triangle', env: 'normal' },
+				},
+			},
+			mix: {
+				melody: { volume: 0.36, reverbSend: 0.45 }, arp: { volume: 0.2, reverbSend: 0.5 },
+				pad: { volume: 0.12, reverbSend: 0.6 }, bass: { volume: 0.34 },
+			},
+			levels: null,
+			bright: null,
+		},
 	];
 
 	// ジャンルの音色で鳴らすジングル（spec_detail §8）：RPG のジングルと同じ曲の作り方で、音色セットだけをアクション用に替えたスタイルを足す
@@ -1623,10 +1685,50 @@
 			},
 		},
 	];
-	for (const v of ACT_JINGLES) {
-		const base = STYLES.find((s) => s.id === v.variantOf);
-		STYLES.push(Object.assign({}, base, { genre: 'action', alsoIn: ['stg'] }, v));
-	}
+	// パズル/カジュアル用：ビブラフォン・マリンバ・ピチカート（チップは pzl_normal と同じ系統）。打楽器は生ドラム風（11 は低いティンパニ風）
+	const PZL_JINGLES = [
+		{
+			id: 'jg_pzl_clear', variantOf: 'jg_victory', label: 'パズル/カジュアル：クリア（ジングル）',
+			palettes: {
+				acoustic: { melody: 'vibraphone', chord: 'marimba', bass: 'pizzicato', drums: 'kit_standard' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'normal' }, chord: { instrument: 'triangle', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+		},
+		{
+			id: 'jg_pzl_item', variantOf: 'jg_item', label: 'パズル/カジュアル：アイテム（ジングル）',
+			palettes: {
+				acoustic: { melody: 'marimba', chord: 'vibraphone', bass: 'pizzicato' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'short' }, chord: { instrument: 'triangle', env: 'short' },
+					bass: { instrument: 'triangle', env: 'normal' },
+				},
+			},
+		},
+		{
+			id: 'jg_pzl_gameover', variantOf: 'jg_gameover', label: 'パズル/カジュアル：ゲームオーバー（ジングル）',
+			ranges: { bass: [38, 52] },  // 下行するベースがピチカートの音域（36〜）より下へ出ないように
+			palettes: {
+				acoustic: { melody: 'vibraphone', pad: 'synthpad', bass: 'pizzicato', perc: 'kit_standard' },
+				chip: {
+					melody: { instrument: 'triangle', env: 'long' }, pad: { instrument: 'pad', env: 'soft' },
+					bass: { instrument: 'triangle', env: 'long' }, perc: 'kit_chip',
+				},
+			},
+		},
+	];
+	// ranges：役割ごとに音域だけ替える（{ 役割: [下, 上] }）。ほかのパートの作り方は元のスタイルのまま
+	const addVariants = (list, genre, alsoIn) => {
+		for (const { ranges, ...v } of list) {
+			const base = STYLES.find((s) => s.id === v.variantOf);
+			const parts = ranges ? base.parts.map((p) => (ranges[p.role] ? Object.assign({}, p, { range: ranges[p.role] }) : p)) : base.parts;
+			STYLES.push(Object.assign({}, base, { genre, alsoIn, parts }, v));
+		}
+	};
+	addVariants(ACT_JINGLES, 'action', ['stg']);
+	addVariants(PZL_JINGLES, 'puzzle', ['casual']);
 
 	// 役割ごとのミックスの既定値（送り量は spec_detail §11）
 	const ROLE_MIX = {
