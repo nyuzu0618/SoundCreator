@@ -792,6 +792,154 @@
 				'4/4': { phrases: [[[[0, 0, 0.6], [4, 0, 0.6], [8, 0, 0.6], [12, 1, 0.55], [13, 1, 0.6], [14, 1, 0.7], [15, 1, 0.8]], [[0, 7, 0.6]]]] },
 			},
 		},
+
+		// ---------------------------------------- パズル：通常（跳ねるリズム＝付点8分＋16分、短い音。長く聴いても疲れないよう音を詰めすぎない）
+		melody_puzzle: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2], [3, 1], [4, 2], [7, 1], [8, 2], [12, 2]], [[0, 2], [4, 2], [6, 1], [7, 1], [8, 2], [11, 1], [12, 3]],
+						[[0, 3], [3, 1], [4, 2], [8, 2], [10, 1], [11, 1], [12, 2]], [[2, 1], [3, 1], [4, 2], [8, 2], [11, 1], [12, 2], [14, 1]],
+					],
+					ending: [[0, 2], [3, 1], [4, 2], [8, 6]],
+				},
+			},
+		},
+		counter_puzzle: {
+			role: 'counter',
+			meters: {
+				'4/4': {
+					items: [[[6, 2], [14, 2]], [[10, 1], [11, 1], [14, 2]], [[2, 2], [10, 2]], [[6, 1], [7, 1], [14, 2]]],
+					ending: [[6, 2], [10, 4]],
+				},
+			},
+		},
+		chord_puzzle: {
+			role: 'chord',
+			meters: {
+				// 裏拍で短く跳ねる（ピチカート）
+				'4/4': {
+					items: [
+						{ hits: [[2, 1], [6, 1], [10, 1], [14, 1]] }, { hits: [[2, 1], [3, 1], [6, 1], [10, 1], [11, 1], [14, 1]] },
+						{ hits: [[0, 1], [3, 1], [6, 1], [8, 1], [11, 1], [14, 1]] },
+					],
+				},
+			},
+		},
+		bass_puzzle: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2, 0], [4, 2, 7], [8, 2, 0], [12, 2, 7]], [[0, 2, 0], [3, 1, 0], [4, 2, 12], [8, 2, 7], [11, 1, 7], [12, 2, 12]],
+						[[0, 3, 0], [4, 2, 7], [8, 3, 12], [12, 2, 7]],
+					],
+				},
+			},
+		},
+		drums_puzzle: {
+			role: 'drums',
+			meters: {
+				// 0 キック・10 リム・12 シェイカー。スネアとハイハットは使わない（耳に刺さらない）
+				'4/4': {
+					items: [
+						[[0, 0, 0.5], [8, 0, 0.45], [4, 10, 0.3], [12, 10, 0.3], ...[0, 3, 4, 7, 8, 11, 12, 15].map((x) => [x, 12, x % 4 ? 0.14 : 0.22])],
+						[[0, 0, 0.5], [6, 0, 0.3], [8, 0, 0.45], [4, 10, 0.3], [12, 10, 0.3], ...[2, 6, 10, 14].map((x) => [x, 12, 0.2])],
+					],
+					fills: [[12, 10, 0.25], [14, 10, 0.3], [15, 10, 0.35]],
+				},
+			},
+		},
+
+		// ---------------------------------------- パズル：考え中（同じ和音の上で、短い分散和音をくり返す。メロディはまばら）
+		arp_think: {
+			role: 'arp',
+			meters: {
+				'4/4': { items: [{ step: 2, seq: [0, 2, 1, 2, 0, 2, 1, 2] }, { step: 2, seq: [0, 1, 2, 1, 0, 1, 2, 3] }, { step: 2, seq: [0, 2, 3, 2, 1, 2, 3, 2] }] },
+			},
+		},
+		melody_think: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [[[0, 6], [8, 6]], [[0, 4], [6, 2], [8, 8]], [[4, 4], [8, 4], [12, 4]], [[0, 10], [12, 2]]],
+					ending: [[0, 12]],
+				},
+			},
+		},
+		pad_think: {
+			role: 'pad',
+			meters: { '4/4': { items: [{ hits: [[0, 16]] }] } },
+		},
+		bass_think: {
+			role: 'bass',
+			meters: {
+				'4/4': { items: [[[0, 6, 0], [8, 6, 0]], [[0, 4, 0], [6, 2, 0], [8, 6, 7]], [[0, 12, 0], [12, 4, 7]]] },
+			},
+		},
+		perc_think: {
+			role: 'perc',
+			meters: {
+				// 10 リム・12 シェイカー（ごく控えめ）
+				'4/4': {
+					items: [
+						[...[2, 6, 10, 14].map((x) => [x, 12, 0.16]), [12, 10, 0.2]],
+						[...[0, 2, 4, 6, 8, 10, 12, 14].map((x) => [x, 12, x % 4 ? 0.12 : 0.18]), [4, 10, 0.18], [12, 10, 0.18]],
+					],
+				},
+			},
+		},
+
+		// ---------------------------------------- カジュアル：癒し系（分散和音が中心。メロディはゆったり、ドラムは控えめ）
+		arp_relax: {
+			role: 'arp',
+			meters: {
+				'3/4': { items: [{ step: 2, seq: [0, 1, 2, 3, 2, 1] }, { step: 2, seq: [0, 2, 3, 4, 3, 2] }, { step: 2, seq: [0, 2, 1, 3, 2, 1] }] },
+				'4/4': {
+					items: [{ step: 2, seq: [0, 1, 2, 3, 4, 3, 2, 1] }, { step: 2, seq: [0, 2, 3, 2, 4, 3, 2, 1] }, { step: 2, seq: [0, 1, 2, 3, 2, 3, 4, 3] }],
+				},
+			},
+		},
+		melody_relax: {
+			role: 'melody',
+			meters: {
+				'3/4': {
+					items: [[[0, 8], [8, 4]], [[0, 4], [4, 8]], [[0, 6], [6, 2], [8, 4]], [[0, 12]]],
+					ending: [[0, 12]],
+				},
+				'4/4': {
+					items: [[[0, 6], [6, 2], [8, 8]], [[0, 4], [4, 4], [8, 8]], [[0, 8], [8, 4], [12, 4]], [[0, 12], [12, 4]]],
+					ending: [[0, 16]],
+				},
+			},
+		},
+		pad_relax: {
+			role: 'pad',
+			meters: { '3/4': { items: [{ hits: [[0, 12]] }] }, '4/4': { items: [{ hits: [[0, 16]] }] } },
+		},
+		bass_relax: {
+			role: 'bass',
+			meters: {
+				'3/4': { items: [[[0, 12, 0]], [[0, 8, 0], [8, 4, 7]]] },
+				'4/4': { items: [[[0, 16, 0]], [[0, 8, 0], [8, 8, 7]], [[0, 12, 0], [12, 4, 7]]] },
+			},
+		},
+		drums_relax: {
+			role: 'drums',
+			meters: {
+				// 0 キック・10 リム・12 シェイカー。ごく控えめ
+				'3/4': {
+					items: [[[0, 0, 0.35], [4, 12, 0.16], [8, 12, 0.16]], [[0, 0, 0.35], [4, 10, 0.18], [8, 12, 0.14], [10, 12, 0.1]]],
+				},
+				'4/4': {
+					items: [
+						[[0, 0, 0.35], [8, 0, 0.28], [4, 10, 0.18], [12, 10, 0.18], ...[2, 6, 10, 14].map((x) => [x, 12, 0.14])],
+						[[0, 0, 0.35], [10, 0, 0.25], [12, 10, 0.18], ...[0, 4, 8, 12].map((x) => [x, 12, 0.12])],
+					],
+				},
+			},
+		},
 	};
 	// ドラムの小節の型ごとに、64小節（16ブロック）分の並びを作る。4小節目ごとにフィル（fills の最初のステップから先はキックだけ残す）
 	function fillEvery4(items, fills) {
@@ -1351,6 +1499,90 @@
 			mix: { melody: { volume: 0.4 }, chord: { volume: 0.24 }, bass: { volume: 0.45 }, drums: { volume: 0.45 } },
 			levels: null,
 			bright: null,
+		},
+
+		// ---------------------------------------- パズル（長くくり返し聴くので、高い音を使いすぎず、音量を低めにそろえる）
+		{
+			id: 'pzl_normal', genre: 'puzzle', label: 'パズル：通常',
+			kind: 'loop', bpm: [100, 130], meters: ['4/4'], swing: 0,  // 跳ねは型のリズム（付点8分＋16分）で出す
+			scales: ['major', 'majorPenta'],
+			progressions: ['I vi IV V', 'I vi ii V7', 'Imaj7 vi IV V', 'I vi IV V7', 'IV V iii vi'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_puzzle', range: [64, 81] },
+				{ role: 'counter', patterns: 'counter_puzzle', range: [57, 74], optional: true },
+				{ role: 'chord', patterns: 'chord_puzzle', range: [55, 69] },
+				{ role: 'bass', patterns: 'bass_puzzle', range: [40, 52] },
+				{ role: 'drums', patterns: 'drums_puzzle' },
+			],
+			palettes: {
+				acoustic: { melody: 'marimba', counter: 'vibraphone', chord: 'pizzicato', bass: 'pizzicato', drums: 'kit_standard' },
+				chip: {
+					melody: { instrument: 'pulse25', env: 'short' }, counter: { instrument: 'triangle', env: 'normal' },
+					chord: { instrument: 'triangle', env: 'short' }, bass: { instrument: 'triangle', env: 'normal' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.36 }, counter: { volume: 0.22 }, chord: { volume: 0.22 }, bass: { volume: 0.42 }, drums: { volume: 0.26 } },
+			levels: null,
+			bright: { progressions: ['I vi IV V', 'I IV V I', 'IV V I I'], scales: ['majorPenta'], bpmAdd: 6, rangeUp: 2 },
+		},
+		{
+			id: 'pzl_think', genre: 'puzzle', label: 'パズル：考え中',
+			kind: 'loop', bpm: [110, 130], meters: ['4/4'], swing: 0,
+			scales: ['minor', 'dorian'],
+			progressions: ['i i i i', 'i7 i7 i7 i7', 'i i iv i', 'i IV i IV', 'i i bVI bVI'],
+			form: 'standard',
+			parts: [
+				{ role: 'arp', patterns: 'arp_think', range: [57, 72] },
+				{ role: 'melody', patterns: 'melody_think', range: [62, 77], optional: true },
+				{ role: 'pad', patterns: 'pad_think', range: [48, 64] },
+				{ role: 'bass', patterns: 'bass_think', range: [36, 48] },
+				{ role: 'perc', patterns: 'perc_think' },
+			],
+			palettes: {
+				// 生楽器風セット：くり返し＝マリンバ、まばらなメロディ＝ビブラフォン、ベース＝ピチカート
+				acoustic: { arp: 'marimba', melody: 'vibraphone', pad: 'synthpad', bass: 'pizzicato', perc: 'kit_standard' },
+				// チップセット：弾くシンセ＝細い矩形波を短く
+				chip: {
+					arp: { instrument: 'pulse25', env: 'short' }, melody: { instrument: 'triangle', env: 'long' },
+					pad: { instrument: 'pad', env: 'soft' }, bass: { instrument: 'triangle', env: 'normal' }, perc: 'kit_chip',
+				},
+			},
+			mix: {
+				arp: { volume: 0.3 }, melody: { volume: 0.3 }, pad: { volume: 0.16, reverbSend: 0.5 },
+				bass: { volume: 0.42 }, perc: { volume: 0.24, pan: 0.15 },
+			},
+			levels: null,
+			bright: { progressions: ['i IV i IV', 'i7 i7 IV IV', 'i i IV i'], scales: ['dorian'], bpmAdd: 5, rangeUp: 2 },
+		},
+
+		// ---------------------------------------- カジュアル（急げ版は独立したスタイルにしない。§12 の書き出し機能で作る）
+		{
+			id: 'cas_relax', genre: 'casual', label: 'カジュアル：癒し系',
+			kind: 'loop', bpm: [60, 100], meters: ['4/4', '3/4'], swing: 0,
+			scales: ['major'],
+			progressions: ['Imaj7 IVmaj7 Imaj7 IVmaj7', 'Iadd9 vi7 IVmaj7 V', 'IVmaj7 iii7 vi7 Iadd9', 'Imaj7 iii7 IVmaj7 IVadd9', 'Iadd9 IVadd9 vi7 Vsus4'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_relax', range: [64, 79] },
+				{ role: 'arp', patterns: 'arp_relax', range: [52, 67] },
+				{ role: 'pad', patterns: 'pad_relax', range: [48, 64] },
+				{ role: 'bass', patterns: 'bass_relax', range: [38, 50] },
+				{ role: 'drums', patterns: 'drums_relax', optional: true },  // 「任意パートなし」でドラムなしにできる
+			],
+			palettes: {
+				acoustic: { melody: 'harp', arp: 'guitar', pad: 'synthpad', bass: 'guitar', drums: 'kit_standard' },
+				chip: {
+					melody: { instrument: 'triangle', env: 'long' }, arp: { instrument: 'pulse25', env: 'normal' },
+					pad: { instrument: 'pad', env: 'soft' }, bass: { instrument: 'triangle', env: 'long' }, drums: 'kit_chip',
+				},
+			},
+			mix: {
+				melody: { volume: 0.36 }, arp: { volume: 0.26, reverbSend: 0.35 }, pad: { volume: 0.16, reverbSend: 0.5 },
+				bass: { volume: 0.4 }, drums: { volume: 0.22 },
+			},
+			levels: null,
+			bright: { progressions: ['Iadd9 IVadd9 Iadd9 V', 'Imaj7 vi7 IVmaj7 V', 'IVmaj7 V Iadd9 Iadd9'], scales: ['major'], bpmAdd: 6, rangeUp: 2 },
 		},
 	];
 

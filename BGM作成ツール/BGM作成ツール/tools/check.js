@@ -3,6 +3,9 @@
  *   node tools/check.js song <曲データ.json> [--out 出力.wav]     … 曲データを書き出して調べる（kind ごとの基準。introLoop の --out は _intro / _loop の2つ）
  *   node tools/check.js hurry <曲データ.json> [倍率] [--out 出力.wav] … 急げ版（テンポ×倍率、既定 1.25）を書き出して調べる
  *   node tools/check.js style <スタイルID> <シード> [--out 出力.wav] … スタイル＋シードで作って調べる（16小節・調はシードで決まる）
+ *   node tools/check.js hurry-style <スタイルID> <シード> [倍率] [--meter 3/4] [--out 出力.wav]
+ *                                                              … 元の曲と急げ版の両方を調べる（--out で <出力>.wav と <出力>_hurry.wav）
+ *   （急げ版は、長さが「元の長さ÷倍率」か〔ループ・イントロ付き ±1 サンプル、ジングルは＋余韻〕も見る）
  *   node tools/check.js wav <ファイル.wav> [--kind loop|jingle]   … WAV を直接調べる（既定は loop）
  *   node tools/check.js levels <a.wav> <b.wav> ...               … 強さレベル別：合計の最大音量
  *   node tools/check.js sfx <効果音データ.json> [--out 出力.wav]   … 効果音を書き出して調べる（NaN なし・最後が無音へ・最大音量が peak どおり・直前の間が無音）
@@ -61,6 +64,13 @@ const TARGETS = [
 	{ type: 'song', file: path.join(__dirname, 'samples', 'intro_loop.json') },
 	{ type: 'hurry', file: path.join(__dirname, 'samples', 'intro_loop.json'), rate: 1.25 },
 	{ type: 'hurry', file: path.join(__dirname, 'samples', 'swing_4_4.json'), rate: 1.5 },
+	// 08_03：急げ版。長さ（元の長さ÷倍率）とつなぎ目は checkSong で見る。全スタイル×拍子（既定の倍率）、
+	// 3/4・6/8・スウィング・イントロ付きループ・ジングルは倍率 1.1 と 1.5 も。音の高さが変わらないこと
+	{ type: 'hurryStyles' },
+	...[['rpg_town', '3/4'], ['rpg_sad', '6/8'], ['rpg_boss', '4/4'], ['act_boss', '4/4'], ['jg_victory', '6/8']].flatMap(([id, meter]) =>
+		[1.1, 1.5].map((rate) => ({ type: 'hurry', style: id, meter, seed: 1, rate }))),
+	...['meter_3_4', 'meter_6_8', 'swing_4_4'].map((n) => ({ type: 'hurry', file: path.join(__dirname, 'samples', n + '.json'), rate: 1.1 })),
+	{ type: 'hurryPitch' },
 	// 03_01：効果音エンジン（確認用の手作りデータ）と、今の画面の古い効果音9つ
 	...['jump', 'coin', 'explosion', 'metal_hit', 'seq_fanfare', 'legacy_word'].map((n) => ({ type: 'sfx', file: path.join(__dirname, 'samples', `sfx_${n}.json`) })),
 	{ type: 'sfxLegacy' },
@@ -407,8 +417,75 @@ function checkSong(name, song, out, rate) {
 		}
 		else writeWav(out, audio);
 	}
-	const ok = print(name, audio, check(audio, kind, opts), ms);
+	const res = check(audio, kind, opts);
+	if (rate !== undefined) res.errors.push(...hurryLengthErrors(song, audio, rate));
+	const ok = print(name, audio, res, ms);
 	if (opts.intro) console.log(`   イントロ ${opts.intro.left.length} サンプル（${opts.introSamples} のはず）・ループ ${(opts.loop.left.length / E.SR).toFixed(2)}秒`);
+	return ok;
+}
+
+// 08_03：急げ版の長さが「元の長さ ÷ 倍率」か。ループ・イントロ付きは ±1 サンプル。
+// ジングルは余韻が付くので「音楽の部分 ÷ 倍率」以上、それ＋HURRY_JINGLE_TAIL_SEC 以下。テンポの上限で頭打ちのときは実際の倍率で比べる
+const HURRY_JINGLE_TAIL_SEC = 4.1;
+function hurryLengthErrors(song, audio, rate) {
+	const n = E.normalizeSong(song);
+	const H = E.Engine.HURRY_RATE;
+	const r = Math.min(300, n.bpm * Math.min(H.max, Math.max(H.min, rate))) / n.bpm;
+	const step = E.Engine.stepSamples(n) / r;
+	const kind = songKind(n);
+	const errs = [];
+	const near = (got, want, what) => { if (Math.abs(got - want) > 1) errs.push(`急げ版の${what} ${got} サンプル ≠ 元の長さ÷${r.toFixed(3)} の ${want.toFixed(1)}`); };
+	if (kind === 'introLoop' && audio.intro) {
+		const introSteps = n.introBars * E.stepsPerBar(n);
+		near(audio.intro.left.length, introSteps * step, 'イントロ');
+		near(audio.loop.left.length, (E.totalSteps(n) - introSteps) * step, 'ループ');
+	}
+	else if (kind === 'jingle') {
+		const want = E.totalSteps(n) * step, got = audio.left.length;
+		if (got < want - 1 || got > want + HURRY_JINGLE_TAIL_SEC * E.SR) errs.push(`急げ版の長さ ${got} サンプルが 元の長さ÷${r.toFixed(3)} の ${want.toFixed(0)}〜＋${HURRY_JINGLE_TAIL_SEC}秒 にない`);
+	}
+	else near(audio.left.length, E.totalSteps(n) * step, '長さ');
+	if (r < rate - 1e-9 && rate <= H.max) console.log(`   ※テンポの上限 300 で頭打ち（倍率 ${r.toFixed(3)}）`);
+	return errs;
+}
+
+// 08_03：急げ版で音の高さが変わらないか（サイン波で A4 を伸ばした1小節を、元と急げ版×1.5 で比べる）
+function checkHurryPitch() {
+	const song = {
+		version: 2, name: '急げ版の音の高さ', kind: 'loop', bpm: 100, meter: '4/4', swing: 0, bars: 1, master: 0.9,
+		reverb: { size: 0.5, damp: 0.5, wet: 0 },
+		parts: [{ id: 'melody', role: 'melody', instrument: 'sine', params: { env: 'long' }, volume: 0.5, pan: 0, notes: [{ s: 0, l: 16, p: 69, v: 1 }] }],
+	};
+	const cents = (a) => {
+		const st = Math.round(E.SR * 0.1), n = Math.round(E.SR * 0.5);
+		const x = new Float64Array(n);
+		for (let i = 0; i < n; i++) x[i] = (a.left[st + i] + a.right[st + i]) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));
+		let best = 0, bestC = 0;
+		for (let c = -60; c <= 60; c += 0.25) {
+			const w = 2 * Math.PI * 440 * Math.pow(2, c / 1200) / E.SR;
+			let re = 0, im = 0;
+			for (let i = 0; i < n; i++) { re += x[i] * Math.cos(w * i); im += x[i] * Math.sin(w * i); }
+			if (re * re + im * im > best) { best = re * re + im * im; bestC = c; }
+		}
+		return bestC;
+	};
+	const c0 = cents(E.render(song)), c1 = cents(E.renderHurry(song, 1.5));
+	const ok = Math.abs(c1 - c0) <= PITCH_CENTS;
+	console.log(`${ok ? 'OK' : 'NG'} 急げ版の音の高さ：元 ${c0.toFixed(2)}セント・急げ版×1.5 ${c1.toFixed(2)}セント（A4 から。差 ${PITCH_CENTS}セント以内）`);
+	return ok;
+}
+
+// 08_03：全スタイル × スタイルの拍子 で、シード1の曲の急げ版（既定の倍率）を調べる
+function checkHurryStyles() {
+	let ok = true, count = 0;
+	for (const def of E.STYLES) {
+		for (const meter of def.meters || ['4/4']) {
+			const song = E.generate({ style: def.id, seed: 1, bars: 16, meter });
+			ok = checkSong(`急げ版×${E.Engine.HURRY_RATE.def} ${def.id} ${meter} シード1`, song, null, E.Engine.HURRY_RATE.def) && ok;
+			count++;
+		}
+	}
+	console.log(`${ok ? 'OK' : 'NG'} 急げ版：全スタイル ${E.STYLES.length} 個・${count} 曲`);
 	return ok;
 }
 
@@ -563,7 +640,17 @@ function main(argv) {
 	const out = outAt >= 0 ? argv.splice(outAt, 2)[1] : null;
 	const kindAt = argv.indexOf('--kind');
 	const kind = kindAt >= 0 ? argv.splice(kindAt, 2)[1] : null;
+	const meterAt = argv.indexOf('--meter');
+	const meter = meterAt >= 0 ? argv.splice(meterAt, 2)[1] : undefined;
 	const [cmd, ...args] = argv;
+	if (cmd === 'hurry-style') {
+		// 元の曲と急げ版を両方調べる。--out なら <出力>.wav（元）と <出力>_hurry.wav（急げ版）
+		const song = E.generate({ style: args[0], seed: Number(args[1]), bars: 16, meter });
+		const rate = args[2] === undefined ? E.Engine.HURRY_RATE.def : Number(args[2]);
+		const base = out ? out.replace(/\.wav$/i, '') : null;
+		const a = checkSong(`${args[0]} ${song.meter} シード${args[1]}`, song, base && base + '.wav');
+		return checkSong(`急げ版×${rate} ${args[0]} ${song.meter} シード${args[1]}`, song, base && base + '_hurry.wav', rate) && a;
+	}
 	if (cmd === 'hurry') {
 		const song = JSON.parse(fs.readFileSync(args[0], 'utf8'));
 		const rate = args[1] === undefined ? E.Engine.HURRY_RATE.def : Number(args[1]);
@@ -598,10 +685,16 @@ function main(argv) {
 				ok = checkSong(path.basename(t.file), song) && ok;
 				if (t.sec !== undefined) ok = checkSeconds(path.basename(t.file), song, t.sec) && ok;
 			}
+			else if (t.type === 'hurry' && t.style) {
+				const song = E.generate({ style: t.style, seed: t.seed, bars: 16, meter: t.meter });
+				ok = checkSong(`急げ版×${t.rate} ${t.style} ${t.meter} シード${t.seed}`, song, null, t.rate) && ok;
+			}
 			else if (t.type === 'hurry') {
 				const song = JSON.parse(fs.readFileSync(t.file, 'utf8'));
 				ok = checkSong(`急げ版×${t.rate} ${path.basename(t.file)}`, song, null, t.rate) && ok;
 			}
+			else if (t.type === 'hurryStyles') ok = checkHurryStyles() && ok;
+			else if (t.type === 'hurryPitch') ok = checkHurryPitch() && ok;
 			else if (t.type === 'sfx') ok = checkSfx(path.basename(t.file), JSON.parse(fs.readFileSync(t.file, 'utf8'))) && ok;
 			else if (t.type === 'gen') ok = checkGenerate(t.kind, t.seed, t.importance) && ok;
 			else if (t.type === 'var') ok = checkVariations(t.kind, t.seed) && ok;
