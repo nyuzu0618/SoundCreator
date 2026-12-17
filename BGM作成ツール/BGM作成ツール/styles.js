@@ -643,7 +643,135 @@
 			role: 'bass',
 			meters: { '3/4': { phrases: [[[[0, 12, 0]], [[0, 6, 0], [6, 6, 0]], [[0, 12, 0]]]] } },
 		},
+
+		// ---------------------------------------- アクション：ステージ（毎拍のアクセント、オクターブのベース、テクノ系ドラム）
+		melody_action: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 2], [2, 2], [4, 1], [5, 1], [6, 2], [8, 2], [10, 2], [12, 4]],
+						[[0, 3], [3, 3], [6, 2], [8, 2], [10, 2], [12, 2], [14, 2]],
+						[[0, 2], [2, 1], [3, 1], [4, 4], [8, 3], [11, 3], [14, 2]],
+						[[0, 4], [4, 2], [6, 2], [8, 1], [9, 1], [10, 2], [12, 4]],
+					],
+					ending: [[0, 2], [2, 2], [4, 2], [6, 2], [8, 8]],
+				},
+			},
+		},
+		// 和音を拍の頭で短く（毎拍アクセント）。裏拍に軽い刻みを足す型も
+		chord_action: {
+			role: 'chord',
+			meters: {
+				'4/4': {
+					items: [
+						{ hits: [[0, 2], [4, 2], [8, 2], [12, 2]] },
+						{ hits: [[0, 2], [4, 2], [6, 1], [8, 2], [12, 2], [14, 1]] },
+						{ hits: [[0, 1], [2, 1], [4, 1], [6, 1], [8, 1], [10, 1], [12, 1], [14, 1]] },
+						{ hits: [[0, 3], [4, 2], [7, 1], [8, 2], [12, 3]] },
+					],
+				},
+			},
+		},
+		// オクターブのベース（根音と1オクターブ上を8分で交互に。最後に5度・短7度で上へ）
+		bass_action: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[0, 2, 4, 6, 8, 10, 12, 14].map((x, i) => [x, 2, i % 2 ? 12 : 0]),
+						[...Array(16).keys()].map((s) => [s, 1, s % 2 ? 12 : 0]),
+						[[0, 2, 0], [2, 2, 12], [4, 2, 0], [6, 2, 12], [8, 2, 0], [10, 2, 12], [12, 2, 7], [14, 2, 10]],
+						[[0, 3, 0], [3, 1, 12], [4, 2, 0], [6, 2, 12], [8, 3, 0], [11, 1, 12], [12, 2, 0], [14, 2, 12]],
+					],
+				},
+			},
+		},
+		// 4つ打ちのキック＋2・4拍のクラップ（9）＋裏拍のオープンハイハット
+		drums_action: {
+			role: 'drums',
+			meters: {
+				'4/4': {
+					items: [
+						kit({ k: [[0, 1], [4, 1], [8, 1], [12, 1]], h: [...Array(16).keys()].map((x) => [x, x % 2 ? 0.2 : 0.35]), o: [[2, 0.35], [6, 0.35], [10, 0.35], [14, 0.35]] })
+							.concat([[4, 9, 0.8], [12, 9, 0.8]]),
+						kit({ k: [[0, 1], [4, 1], [8, 1], [12, 1]], s: [[4, 0.9], [12, 0.9]], h: [...Array(16).keys()].map((x) => [x, x % 2 ? 0.2 : 0.4]) }),
+						kit({ k: [[0, 1], [4, 1], [8, 1], [11, 0.6], [12, 1]], s: [[4, 0.85], [12, 0.85]], o: [[2, 0.4], [6, 0.4], [10, 0.4], [14, 0.4]] })
+							.concat([[12, 9, 0.6]]),
+					],
+					fills: [[8, 1, 0.6], [10, 1, 0.7], [12, 1, 0.8], [13, 1, 0.8], [14, 1, 0.9], [15, 1, 1]],
+				},
+			},
+		},
+
+		// ---------------------------------------- STG：ステージ（速い分散和音、16分のベース、フレーズ終わりの16分の駆け上がり）
+		// ending の小節は endingContour: 'run'（音階で駆け上がる）、最後の音も上へ（endOn: 'up'）
+		melody_stg: {
+			role: 'melody',
+			meters: {
+				'4/4': {
+					items: [
+						[[0, 3], [3, 3], [6, 2], [8, 2], [10, 2], [12, 4]],
+						[[0, 2], [2, 2], [4, 2], [6, 1], [7, 1], [8, 6], [14, 2]],
+						[[0, 6], [6, 2], [8, 2], [10, 2], [12, 2], [14, 2]],
+						[[0, 2], [2, 1], [3, 3], [6, 2], [8, 3], [11, 3], [14, 2]],
+					],
+					ending: [[0, 8], [8, 2], [10, 1], [11, 1], [12, 1], [13, 1], [14, 1], [15, 1]],
+					endingContour: 'run', endOn: 'up',
+				},
+			},
+		},
+		arp_stg: {
+			role: 'arp',
+			meters: {
+				'4/4': {
+					items: [
+						{ step: 1, seq: [0, 1, 2, 3] }, { step: 1, seq: [0, 1, 2, 3, 2, 1] },
+						{ step: 1, seq: [3, 2, 1, 0] }, { step: 1, seq: [0, 2, 1, 3, 2, 4, 3, 1] },
+					],
+				},
+			},
+		},
+		// 16分のベース（根音の連打に、オクターブ上・5度・短7度を混ぜる）
+		bass_stg: {
+			role: 'bass',
+			meters: {
+				'4/4': {
+					items: [
+						[...Array(16).keys()].map((s) => [s, 1, 0]),
+						[...Array(16).keys()].map((s) => [s, 1, [0, 0, 12, 0][s % 4]]),
+						[...Array(16).keys()].map((s) => [s, 1, s < 12 ? [0, 0, 12, 0][s % 4] : [7, 10, 12, 10][s - 12]]),
+						[...Array(16).keys()].map((s) => [s, 1, [0, 12, 7, 12][s % 4]]),
+					],
+				},
+			},
+		},
+
+		// ---------------------------------------- アクション/STG：ボス（キックの4つ打ち、まとまりの最後にタムのフィル）
+		// fills は乱数で入らないことがあるため、4小節ごとに必ずフィルが入る小節の並び（phrases）で書く（fillEvery4）
+		drums_actboss: {
+			role: 'drums',
+			meters: {
+				'4/4': {
+					phrases: fillEvery4([
+						kit({ k: [[0, 1], [4, 1], [8, 1], [12, 1]], s: [[4, 0.9], [12, 0.9]], h: [...Array(16).keys()].map((x) => [x, x % 2 ? 0.22 : 0.42]) }),
+						kit({ k: [[0, 1], [4, 1], [8, 1], [12, 1], [14, 0.6]], s: [[4, 0.9], [12, 0.9]], h: [...Array(16).keys()].map((x) => [x, x % 2 ? 0.22 : 0.42]), o: [[6, 0.35]] }),
+						kit({ k: [[0, 1], [4, 1], [8, 1], [12, 1]], s: [[4, 0.9], [7, 0.4], [12, 0.9]], o: [[2, 0.4], [6, 0.4], [10, 0.4], [14, 0.4]] }),
+					],
+					// 6 ハイタム・5 ミッドタム・4 ロータム（キックの4つ打ちは残る）
+					[[8, 6, 0.65], [9, 6, 0.6], [10, 6, 0.7], [11, 5, 0.65], [12, 5, 0.75], [13, 5, 0.7], [14, 4, 0.85], [15, 4, 0.9]]),
+				},
+			},
+		},
 	};
+	// ドラムの小節の型ごとに、64小節（16ブロック）分の並びを作る。4小節目ごとにフィル（fills の最初のステップから先はキックだけ残す）
+	function fillEvery4(items, fills) {
+		const from = fills[0][0];
+		return items.map((it) => {
+			const fillBar = it.filter(([st, p]) => p === 0 || st < from).concat(fills);
+			return [...Array(64).keys()].map((b) => (b % 4 === 3 ? fillBar : it));
+		});
+	}
 	// { k キック, s スネア, h ハイハット, o オープンハイハット: [[ステップ, 強さ]] } → [[ステップ, キット番号, 強さ]]
 	function kit(d) {
 		const out = [];
@@ -1067,6 +1195,104 @@
 				},
 			},
 			mix: { melody: { volume: 0.4, reverbSend: 0.4 }, arp: { volume: 0.2, reverbSend: 0.45 }, bass: { volume: 0.4 } },
+			levels: null,
+			bright: null,
+		},
+
+		// ---------------------------------------- アクション
+		// ステージ：短調で i–bVI–bVII–i（bVI→bVII→i と上へ解決）。bIII（平行長調の I）を中心にした進行で長調側へも行き来する
+		{
+			id: 'act_stage', genre: 'action', label: 'アクション：ステージ',
+			kind: 'loop', bpm: [140, 170], meters: ['4/4'], swing: 0,
+			scales: ['minor'],
+			progressions: ['i bVI bVII i', 'bVI bVII i i', 'i bIII bVII i', 'bIII bVII bVI bVII', 'bVI bVII bIII bIII', 'i iv bVII bIII'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_action', range: [62, 82] },
+				{ role: 'chord', patterns: 'chord_action', range: [52, 67] },
+				{ role: 'bass', patterns: 'bass_action', range: [36, 47] },
+				{ role: 'drums', patterns: 'drums_action' },
+			],
+			palettes: {
+				// 生楽器風セット：歪んだギター風＝のこぎり波、シンセベース＝やわらかシンセ（ローパスののこぎり波2本）を短く
+				acoustic: {
+					melody: { instrument: 'saw', env: 'normal' }, chord: 'epiano',
+					bass: { instrument: 'pad', env: 'short' }, drums: 'kit_electronic',
+				},
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, chord: { instrument: 'pulse12', env: 'short' },
+					bass: { instrument: 'square', env: 'short' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.32 }, chord: { volume: 0.28 }, bass: { volume: 0.42 }, drums: { volume: 0.55 } },
+			levels: null,
+			bright: { progressions: ['bVI bVII i i', 'bIII bVII bVI bVII', 'bVI bVII bIII bIII'], scales: ['dorian'], bpmAdd: 6, rangeUp: 2 },
+		},
+
+		// ---------------------------------------- STG
+		// ステージ：速い分散和音（arp）と16分のベース。まとまりの最後の小節でメロディが16分で駆け上がる
+		{
+			id: 'stg_stage', genre: 'stg', label: 'STG：ステージ',
+			kind: 'loop', bpm: [150, 175], meters: ['4/4'], swing: 0,
+			scales: ['minor', 'phrygian'],
+			progressions: ['i bVI bVII i', 'i bVII bVI bVII', 'i iv bVII bIII', 'i bII bVII i', 'bVI bVII i i'],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_stg', range: [62, 84] },
+				{ role: 'arp', patterns: 'arp_stg', range: [55, 76] },
+				{ role: 'bass', patterns: 'bass_stg', range: [40, 51] },
+				{ role: 'drums', patterns: 'drums_intense' },
+			],
+			palettes: {
+				// 生楽器風セット：FMブラス（brass）、FMベース＝ブラスを短く鳴らす。分散和音はエレピ（FM）
+				acoustic: {
+					melody: 'brass', arp: { instrument: 'epiano', env: 'short' },
+					bass: { instrument: 'brass', env: 'short' }, drums: 'kit_electronic',
+				},
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, arp: { instrument: 'pulse12', env: 'short' },
+					bass: { instrument: 'triangle', env: 'short' }, drums: 'kit_chip',
+				},
+			},
+			mix: { melody: { volume: 0.38 }, arp: { volume: 0.2 }, bass: { volume: 0.48 }, drums: { volume: 0.5 } },
+			levels: null,
+			bright: { progressions: ['i bVII bVI bVII', 'bVI bVII i i', 'i bIII bVII i'], scales: ['dorian'], bpmAdd: 5, rangeUp: 2 },
+		},
+
+		// ---------------------------------------- アクション/STG 共通
+		// ボス：イントロ4小節（持続音・ベース → 分散和音・ドラム の順に入り、ループ部分で全員）。ループ部分の途中で半音上へ転調
+		// ステージ曲より厚く：持続音（pad）と分散和音（arp）を足した6パート
+		{
+			id: 'act_boss', genre: 'action', label: 'アクション/STG：ボス',
+			kind: 'introLoop', introBars: 4, bpm: [160, 190], meters: ['4/4'], swing: 0,
+			scales: ['minor'],
+			progressions: ['i bVI bVII i', 'i bVII bVI bVII', 'i iv bVI bVII', 'i bVI iv bVII', 'bVI bVII i i'],
+			introProgressions: ['i i bVI bVII', 'i i i bVII', 'i bVI i bVII'],
+			modulate: [{ at: 0.5, semitones: 1 }],
+			form: 'standard',
+			parts: [
+				{ role: 'melody', patterns: 'melody_action', range: [62, 82], enter: 'loop' },
+				{ role: 'chord', patterns: 'chord_action', range: [52, 67], enter: 'loop' },
+				{ role: 'arp', patterns: 'arp_stg', range: [60, 79], enter: 2 },
+				{ role: 'pad', patterns: 'pad_whole', range: [48, 64] },
+				{ role: 'bass', patterns: 'bass_action', range: [36, 47] },
+				{ role: 'drums', patterns: 'drums_actboss', enter: 2 },
+			],
+			palettes: {
+				acoustic: {
+					melody: { instrument: 'saw', env: 'normal' }, chord: 'epiano', arp: { instrument: 'epiano', env: 'short' },
+					pad: 'synthpad', bass: { instrument: 'pad', env: 'short' }, drums: 'kit_electronic',
+				},
+				chip: {
+					melody: { instrument: 'square', env: 'normal' }, chord: { instrument: 'pulse12', env: 'short' },
+					arp: { instrument: 'pulse25', env: 'short' }, pad: { instrument: 'square', env: 'soft' },
+					bass: { instrument: 'square', env: 'short' }, drums: 'kit_chip',
+				},
+			},
+			mix: {
+				melody: { volume: 0.32 }, chord: { volume: 0.22 }, arp: { volume: 0.16 }, pad: { volume: 0.16, reverbSend: 0.45 },
+				bass: { volume: 0.42 }, drums: { volume: 0.55 },
+			},
 			levels: null,
 			bright: null,
 		},

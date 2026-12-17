@@ -322,7 +322,10 @@
 					const rhythm = phrase ? phrase[Math.min(b, phrase.length - 1)]
 						: isEnd && !varied && pat.ending ? pat.ending : pick(r, pat.items);
 					if (k === 0) prev = nearest(pool, mid + 2 * (letters.indexOf(letter) % 3))[0];
-					const ct = phrase ? contourAt(b) : null;
+					// endingContour：まとまりの最後の小節（ending）にだけ contour を使う（items のとき）。線は範囲の下から始める
+					const endCt = !phrase && rhythm === pat.ending ? pat.endingContour || null : null;
+					const ct = phrase ? contourAt(b) : endCt;
+					if (endCt) barHead = part.range[0] - 1;
 					rhythm.forEach(([st, len], ni) => {
 						const c = chordAt(b, st);
 						const tones = pitchesIn(part.range, chordPcs(c));
