@@ -236,6 +236,8 @@
 			params: { bright: 0.95, decay: 0.7, decayPitch: 0.4, pluck: 0.1, velBright: 0.4 },
 			range: [48, 86], env: { a: 0.001, d: 0, s: 1, r: 0.06 }, gain: 1.1 },
 	];
+	// 音の終わりの形（04b_04）：はじく・たたく楽器は止めたあと先に急に減って尾を引く（relCurve 2）。ほかは直線
+	for (const id of ['koto', 'shamisen', 'banjo', 'pizzicato', 'guitar', 'harp', 'glockenspiel', 'xylophone', 'celesta', 'musicbox', 'marimba2']) { const d = INSTRUMENTS.find((x) => x.id === id); if (d) d.relCurve = 2; }
 	const INSTRUMENT_MAP = {};
 	for (const d of INSTRUMENTS) INSTRUMENT_MAP[d.id] = d;
 	function getInstrument(id) { return INSTRUMENT_MAP[id] || null; }
@@ -311,6 +313,11 @@
 			const nSvf = noise ? makeSvf() : null;
 			const nRng = noise ? makeRng(seed ^ 0x5bd1e995) : null;  // 位相の乱数とは別（noise の無い楽器は前と同じ音）
 			let ni = 0;
+			// コーラス状の揺らぎ（chorus＝0～1、0 か無しならオフ＝前と同じ音）：本ごとに位相をずらした遅い変調（chorusRate＝既定 0.5Hz、1Hz 未満）で音の高さを少し揺らす
+			const chorus = p.chorus || 0, chRate = 2 * Math.PI * Math.min(0.95, p.chorusRate || 0.5) / SR, chDepth = chorus * 0.0025;
+			const chPh0 = chorus ? makeRng(seed ^ 0x2545f491)() * 6.2832 : 0;
+			// トレモロ奏法（tremRate＝1秒に弓を往復する回数、tremDepth＝音量の揺れ 0～1）。弓の返しで音量が谷になる
+			const tRate = p.tremRate ? 2 * Math.PI * p.tremRate / SR : 0, tDepth = p.tremDepth || 0;
 			let lp = 0, lp2 = 0, i = 0;
 			return () => {
 				let v = pulse ? oscPulse(ph[0], dts[0], duty) : oscSaw(ph[0], dts[0]);
@@ -332,12 +339,16 @@
 					const nl = nSus + (noise - nSus) * Math.exp(-(ni++ / SR) / nDecay);
 					y += nSvf.step(nRng() * 2 - 1, nfc, nRes).bp * nl;
 				}
+				if (tRate) y *= 1 - tDepth * 0.5 * (1 - Math.cos(tRate * i));
 				if (vib) {
 					const t = i++ / SR;
 					const kv = t > vibDelay ? 1 + vibDepth * Math.min(1, (t - vibDelay) * 2) * Math.sin(vib * i) : 1;
-					for (let k = 0; k < n; k++) { ph[k] += dts[k] * kv; if (ph[k] >= 1) ph[k] -= 1; }
+					if (chorus) for (let k = 0; k < n; k++) { ph[k] += dts[k] * kv * (1 + chDepth * Math.sin(chRate * i + chPh0 + k * 2.4)); if (ph[k] >= 1) ph[k] -= 1; }
+					else for (let k = 0; k < n; k++) { ph[k] += dts[k] * kv; if (ph[k] >= 1) ph[k] -= 1; }
 				} else {
-					for (let k = 0; k < n; k++) { ph[k] += dts[k]; if (ph[k] >= 1) ph[k] -= 1; }
+					if (chorus) for (let k = 0; k < n; k++) { ph[k] += dts[k] * (1 + chDepth * Math.sin(chRate * i + chPh0 + k * 2.4)); if (ph[k] >= 1) ph[k] -= 1; }
+					else for (let k = 0; k < n; k++) { ph[k] += dts[k]; if (ph[k] >= 1) ph[k] -= 1; }
+					i++;
 				}
 				return y;
 			};
@@ -485,11 +496,26 @@
 	function renderNote(out, start, dur, midi, vel, instId, params) {
 		const def = INSTRUMENT_MAP[instId] || INSTRUMENT_MAP.sine;
 		const p = params ? Object.assign({}, def.params, params) : def.params;
-		const env = envOf(def, p.env);
-		const freq = midiToFreq(midi);
+		let env = envOf(def, p.env);
+		let freq = midiToFreq(midi);
+		let gain = (out.gain === undefined ? 1 : out.gain) * vel * (INSTRUMENT_MAP[instId] ? def.gain : 0.5);
+		// 奏法・人間らしさ（04b_04）。どれも無ければ（0 なら）前と同じ音。パートの params に書く：
+		//   humanize（0～1）：音ごとに、シード付き（同じ曲なら同じ音）で 音量 ±1.2dB・高さ ±8セント・出だし ±6ms を揺らす。1 で最大
+		//   velAttack（0～1）：弱い音ほど立ち上がりをゆっくりに（強さ 0 で a が 1+3×velAttack 倍。強さ 1 なら変えない）
+		//   relCurve（1 以上）：音の終わりの形（1＝直線、大きいほど先に急に減って尾を引く。env に書いてもよい）。楽器の既定は def.relCurve
+		//   stac（0～1）：スタッカート。音の長さをこの割合に縮め、終わりを短く切る（1 か無しなら変えない）
+		if (p.stac && p.stac < 1) { dur = Math.max(1, Math.round(dur * p.stac)); env = Object.assign({}, env, { r: Math.min(env.r, 0.04) }); }
+		if (p.velAttack) env = Object.assign({}, env, { a: env.a * (1 + 3 * p.velAttack * (1 - vel)) });
+		const rc = p.relCurve || env.relCurve || def.relCurve;
+		if (rc && rc !== 1) env = Object.assign({}, env, { relCurve: rc });
+		if (p.humanize) {
+			const h = Math.max(0, Math.min(1, p.humanize)), hr = makeRng(hash(def.id, midi, start, 'human'));
+			gain *= Math.pow(10, (hr() * 2 - 1) * 1.2 * h / 20);
+			freq *= Math.pow(2, (hr() * 2 - 1) * 8 * h / 1200);
+			start = Math.max(0, start + Math.round((hr() * 2 - 1) * 0.006 * h * SR));
+		}
 		const method = METHODS[def.method] || METHODS.osc;
 		const voice = method(p, freq, vel, hash(def.id, midi, start, vel));  // ノイズのシード：同じ曲なら同じ音
-		const gain = (out.gain === undefined ? 1 : out.gain) * vel * (INSTRUMENT_MAP[instId] ? def.gain : 0.5);
 		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0);
 	}
 
@@ -504,9 +530,10 @@
 		const envAt = ex ? (t) => (t < a ? t / a : s + (1 - s) * Math.exp(-(t - a) / ex))
 			: (t) => (t < a ? t / a : (t < a + d ? 1 - (1 - s) * (t - a) / d : s));
 		const eOff = envAt(durSamples / SR);
+		const rc1 = !env.relCurve || env.relCurve === 1;
 		for (let i = 0; i < total; i++) {
 			const t = i / SR;
-			const e = i < durSamples ? envAt(t) : eOff * (1 - (i - durSamples) / rel);
+			const e = i < durSamples ? envAt(t) : eOff * (rc1 ? 1 - (i - durSamples) / rel : Math.pow(1 - (i - durSamples) / rel, env.relCurve));
 			if (e < 1e-5 && t > a) break;
 			const v = voice(t, e);
 			const idx = (start + i) % L;
