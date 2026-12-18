@@ -119,6 +119,18 @@ const SONG_SETS = {
 	'生楽器風B': { melody: 'brass', chord: 'strings', bass: 'guitar', drums: 'kit_orchestral' },
 };
 
+// ------------------------------------------------------------ 楽器の拡張の試聴（04b_07）
+// 新しい楽器（04b で足したもの）。聞き比べ：node tools/instrument_demo.js new … 試聴/04b_楽器の拡張/聞き比べ/新楽器/NN_<楽器ID>.wav（compareDemo と同じ4小節）
+const NEW_IDS = ['glockenspiel', 'xylophone', 'celesta', 'musicbox', 'marimba2', 'oboe', 'bassoon', 'sax', 'horn', 'trombone', 'tuba', 'ocarina', 'recorder', 'panflute',
+	'acousticbass', 'electricbass', 'synthbass', 'violin', 'cello', 'koto', 'shamisen', 'banjo', 'organ2', 'piano2', 'choir2', 'timpani'];
+const NEW_OUT = path.join(DEFAULT_OUT, '..', '04b_楽器の拡張', '聞き比べ');
+// 曲の中での聞こえ方：RPG の町・戦闘、ホラー探索を、元の楽器と新楽器に差し替えた版で（node tools/instrument_demo.js song04b）
+const SONG04B = [
+	{ style: 'rpg_town', seed: 7, swap: { melody: 'oboe', counter: 'koto', chord: 'piano2', bass: 'acousticbass' } },
+	{ style: 'rpg_battle', seed: 7, swap: { melody: 'horn', counter: 'violin', chord: 'strings', bass: 'electricbass' } },
+	{ style: 'hor_explore', seed: 7, swap: { melody: 'panflute', chord: 'choir2', pad: 'organ2', bass: 'cello' } },
+];
+
 function writeWav(file, a, label) {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, E.toWav(a.left, a.right));
@@ -133,6 +145,20 @@ function main(argv) {
 	if (argv[0] === 'compare') {
 		// 01_square.wav … の順（チップ系 → 生楽器風）
 		idsOf('all').forEach((id, k) => writeWav(path.join(outArg || COMPARE_OUT, String(k + 1).padStart(2, '0') + '_' + id + '.wav'), compareDemo(id), `${id}（${I.getInstrument(id).label}）`));
+		return true;
+	}
+	if (argv[0] === 'new') {
+		NEW_IDS.forEach((id, k) => writeWav(path.join(outArg || NEW_OUT, '新楽器', String(k + 1).padStart(2, '0') + '_' + id + '.wav'), compareDemo(id), `${id}（${I.getInstrument(id).label}）`));
+		return true;
+	}
+	if (argv[0] === 'song04b') {
+		for (const { style, seed, swap } of SONG04B) {
+			for (const name of ['元', '新楽器']) {
+				const song = E.generate({ style, seed });
+				if (name === '新楽器') for (const p of song.parts) if (swap[p.role] && I.getInstrument(swap[p.role])) p.instrument = swap[p.role];
+				writeWav(path.join(outArg || NEW_OUT, '曲', `${style}_${name}.wav`), E.render(song), `${style} ${name}（${song.parts.map((p) => p.role + '=' + p.instrument).join(' ')}）`);
+			}
+		}
 		return true;
 	}
 	if (argv[0] === 'song') {
@@ -165,4 +191,4 @@ if (require.main === module) {
 	process.exitCode = ok ? 0 : 1;
 }
 
-module.exports = { demo, drumDemo, compareDemo, idsOf };
+module.exports = { demo, drumDemo, compareDemo, idsOf, NEW_IDS };
