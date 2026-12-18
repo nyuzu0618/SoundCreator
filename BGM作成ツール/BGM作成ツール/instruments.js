@@ -109,11 +109,24 @@
 			params: { wave: 'pulse', duty: 0.2, voices: 3, spread: 8, center: 2, spreadLow: 0.5, randPhase: true, lpMul: 6, lpMin: 1500, lpMax: 6000, velBright: 0.4,
 				formants: [[700, 0.75, 1.0], [1150, 0.75, 0.7], [2600, 0.7, 0.35]], formantDry: 0.3, vibRate: 5, vibDepth: 0.003, vibDelay: 0.3 },
 			range: [48, 84], env: { a: 0.18, d: 0.3, s: 0.85, r: 0.4 }, gain: 0.7 },
+		// 合唱（母音つき）04b_05：のこぎり波5本をゆっくり揺らし（chorus）、母音 vowel（a・e・i・o・u）の3つの帯域＋歌手の共鳴（singer。2800Hz 付近）で形を作る
+		{ id: 'choir2', label: '合唱（母音つき）', category: 'acoustic', method: 'stack',
+			params: { wave: 'saw', voices: 5, spread: 10, center: 3, spreadLow: 0.5, randPhase: true, chorus: true, chorusDepth: 2, lpMul: 8, lpMin: 2000, lpMax: 7000, lpPoles: 1, velBright: 0.4,
+				vowel: 'a', singer: 0.5, singerFreq: 2800, singerRes: 0.8, formantDry: 0.15,
+				noise: 0.03, noiseDecay: 0.08, noiseSus: 0.015, noiseMul: 4, noiseMax: 6000, noiseRes: 0.2, noiseVel: 0.5,
+				vibRate: 5, vibDepth: 0.004, vibDelay: 0.35 },
+			range: [48, 84], env: { a: 0.2, d: 0.3, s: 0.85, r: 0.45 }, gain: 1.6 },
 		// ---- 生楽器風・加算合成
 		// オルガン：1・2・3・4・6・8 倍のサイン波を重ねる。音量ほぼ一定、立ち上がりに小さなクリック
 		{ id: 'organ', label: 'オルガン', category: 'acoustic', method: 'additive',
 			params: { harm: [1, 2, 3, 4, 6, 8], amps: [1, 0.8, 0.5, 0.35, 0.25, 0.2], velBright: 0, noise: 0.08, noiseDecay: 0.004, noiseMul: 6, noiseRes: 0.2 },
 			range: [36, 96], env: { a: 0.008, d: 0, s: 1, r: 0.06 }, gain: 1.0 },
+		// オルガン（ドローバー）04b_05：drawbars＝16'・5⅓'・8'・4'・2⅔'・2'・1⅗'・1⅓'・1' の量 0～8（1段 3dB）。
+		// パーカッション（percHarm 倍の速く消える音）と、ゆるい揺らぎ（ロータリー風。rotRate・rotDepth・rotPitch）
+		{ id: 'organ2', label: 'オルガン（ドローバー）', category: 'acoustic', method: 'additive',
+			params: { drawbars: [8, 8, 8, 6, 0, 0, 0, 0, 0], perc: 0.6, percHarm: 3, percDecay: 0.5, rotRate: 0.8, rotDepth: 0.25, rotPitch: 0.0008,
+				velBright: 0, noise: 0.08, noiseDecay: 0.004, noiseMul: 6, noiseRes: 0.2 },
+			range: [36, 96], env: { a: 0.008, d: 0, s: 1, r: 0.06 }, gain: 1.1 },
 		// フルート：サイン波（少しの倍音）＋立ち上がりの息のノイズ（少し残る）＋遅れてくるビブラート
 		{ id: 'flute', label: 'フルート・オカリナ', category: 'acoustic', method: 'additive',
 			params: { harm: [1, 2, 3, 4], amps: [1, 0.22, 0.07, 0.03], velBright: 0.5, noise: 0.5, noiseDecay: 0.05, noiseSus: 0.05, noiseMul: 1.5, noiseRes: 0.6,
@@ -124,6 +137,19 @@
 			params: { harm: [1, 2, 3, 4, 5, 6, 7, 8], amps: [1, 0.5, 0.32, 0.22, 0.15, 0.1, 0.07, 0.05], inharm: 0.0004, decay: 3.5, decayPitch: 0.7, partialDecay: 0.35,
 				velBright: 0.6, noise: 0.4, noiseDecay: 0.006, noiseMul: 4, noiseMax: 6000, noiseRes: 0.3 },
 			range: [28, 100], env: { a: 0.001, d: 0, s: 1, r: 0.18 }, gain: 1.3 },
+		// ピアノ 04b_05：非調和性 B を高さで変え（C4 で inharm、1オクターブごとに 2^inharmOct 倍）、
+		// 1音を 1～3本の弦（unisonSplit より低いと 1本・2本）で鳴らし、わずかにずらして（unison セント）うならせる
+		{ id: 'piano2', label: 'ピアノ', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3, 4, 5, 6, 7, 8], amps: [1, 0.5, 0.32, 0.22, 0.15, 0.1, 0.07, 0.05], inharm: 0.0004, inharmOct: 1, unison: 1.2, unisonSplit: [35, 47],
+				decay: 3.5, decayPitch: 0.7, partialDecay: 0.35,
+				velBright: 0.6, noise: 0.4, noiseDecay: 0.006, noiseMul: 4, noiseMax: 6000, noiseRes: 0.3 },
+			range: [28, 100], env: { a: 0.001, d: 0, s: 1, r: 0.18 }, gain: 1.3 },
+		// ティンパニ（音程付き）04b_05：膜の部分音 1.00:1.50:1.98:2.44、強さ 5:4:3:1、上の部分音ほど速く消える＋打つ瞬間のノイズ。
+		// ドラムキットのティンパニ（kit_* の 11 番）は残す
+		{ id: 'timpani', label: 'ティンパニ（音程付き）', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 1.5, 1.98, 2.44], amps: [5, 4, 3, 1], decays: [3.5, 2.2, 1.6, 0.9], decayPitch: 0.3, velBright: 0.6,
+				noise: 0.6, noiseDecay: 0.01, noiseMul: 4, noiseMax: 2500, noiseRes: 0.25, noiseVel: 0.5 },
+			range: [38, 57], env: { a: 0.001, d: 0, s: 1, r: 0.6 }, gain: 0.9 },
 		// ---- 生楽器風・鍵盤打楽器（加算合成。部分音の比率 harm と部分音ごとの減衰 decays を表に書く。基本音以外は速く消える）04b_01
 		// 鉄琴：棒の部分音 1:2.756:5.404:8.933。上の部分音ほどとても速く消え、基本音が長く残る。マレットの硬い音
 		{ id: 'glockenspiel', label: '鉄琴・グロッケン', category: 'acoustic', method: 'additive',
@@ -246,13 +272,13 @@
 	//   velAttack：弱い音ほど立ち上がりを遅くする量（a ×（1 ＋ velAttack ×（1 − v）））。0 で変えない
 	//   pizz：奏法 pizz のときに代わりに鳴らす楽器
 	const STYLE_GROUPS = [
-		[{ cut: 'ring', velAttack: 0.5 }, ['marimba', 'vibraphone', 'tubularbell', 'glockenspiel', 'xylophone', 'celesta', 'musicbox', 'marimba2', 'harp', 'koto']],
+		[{ cut: 'ring', velAttack: 0.5 }, ['marimba', 'vibraphone', 'tubularbell', 'glockenspiel', 'xylophone', 'celesta', 'musicbox', 'marimba2', 'harp', 'koto', 'timpani']],
 		[{ cut: 'damp', velAttack: 1 }, ['guitar', 'pizzicato', 'shamisen', 'banjo', 'acousticbass', 'electricbass']],
 		[{ cut: 'lin', velAttack: 1.5, pizz: 'pizzicato' }, ['strings', 'violin', 'cello']],
 		[{ cut: 'ring', velAttack: 1 }, ['flute', 'clarinet', 'oboe', 'bassoon', 'sax', 'ocarina', 'recorder', 'panflute', 'brass', 'horn', 'trombone', 'tuba']],
-		[{ cut: 'damp', velAttack: 0.5 }, ['epiano', 'pianolike']],
-		[{ cut: 'lin', velAttack: 0 }, ['organ']],
-		[{ cut: 'lin', velAttack: 0.6 }, ['synthpad', 'choir', 'synthbass']],
+		[{ cut: 'damp', velAttack: 0.5 }, ['epiano', 'pianolike', 'piano2']],
+		[{ cut: 'lin', velAttack: 0 }, ['organ', 'organ2']],
+		[{ cut: 'lin', velAttack: 0.6 }, ['synthpad', 'choir', 'choir2', 'synthbass']],
 	];
 	for (const [st, ids] of STYLE_GROUPS) for (const id of ids) if (INSTRUMENT_MAP[id]) INSTRUMENT_MAP[id].style = st;
 	const CH_STEP = 32;  // stack の chorus の揺れを計算する間隔（サンプル）
@@ -262,6 +288,27 @@
 	// 奏法（params.artic）：staccato＝短く切る／tremolo＝弓を細かく往復（音量の速い揺れ）／pizz＝弦をはじく（style.pizz の楽器で鳴らす。無ければ staccato）
 	const STACCATO = { ratio: 0.45, min: 0.05, r: 0.05 };  // 長さ×ratio（min 秒より短くしない）、離したあと r 秒以内
 	const TREMOLO = { rate: 12, depth: 0.6 };  // 1秒に何回往復するか（params.bowRate）・音量の落ち込み（params.bowDepth）
+	// ------------------------------------------------------------ 作り込んだ楽器の表（04b_05）
+	// ドローバーの高さの倍率（8' を 1）：16'・5⅓'・8'・4'・2⅔'・2'・1⅗'・1⅓'・1'
+	const DRAWBAR_RATIO = [0.5, 1.5, 1, 2, 3, 4, 5, 6, 8];
+	// ドローバーの量 0～8 → 倍音の部分音（harm・amps・decays）。1段ごとに 3dB。パーカッション（perc＞0）は percHarm 倍で、percDecay 秒で 1/1000
+	function drawbarPartials(p) {
+		const harm = [], amps = [], decays = [];
+		p.drawbars.forEach((lv, k) => {
+			if (!(lv > 0) || k >= DRAWBAR_RATIO.length) return;
+			harm.push(DRAWBAR_RATIO[k]); amps.push(Math.pow(10, -3 * (8 - Math.min(8, lv)) / 20)); decays.push(0);
+		});
+		if (p.perc > 0) { harm.push(p.percHarm || 3); amps.push(p.perc); decays.push(p.percDecay || 0.5); }
+		return { harm, amps, decays };
+	}
+	// 母音の帯域（[中心 Hz, 共鳴 0～1, 量]。日本語の母音のおおよその第1～第3フォルマント）
+	const VOWELS = {
+		a: [[800, 0.75, 1.0], [1200, 0.75, 0.7], [2500, 0.7, 0.3]],
+		e: [[500, 0.75, 1.0], [1850, 0.75, 0.6], [2500, 0.7, 0.3]],
+		i: [[300, 0.75, 1.0], [2300, 0.75, 0.5], [3000, 0.7, 0.3]],
+		o: [[500, 0.75, 1.0], [850, 0.75, 0.6], [2500, 0.7, 0.25]],
+		u: [[350, 0.75, 1.0], [1300, 0.75, 0.45], [2400, 0.7, 0.2]],
+	};
 	// 前からある名前（画面の選択肢・音量のそろえ）。表から作る
 	const WAVES = {}, WAVE_GAIN = {};
 	for (const d of INSTRUMENTS) if (d.category !== 'drum') { WAVES[d.id] = d.label; WAVE_GAIN[d.id] = d.gain; }
@@ -284,10 +331,36 @@
 	// 強さで明るさを変える倍率。amount 0 なら 1（音は変わらない）
 	function brightness(amount, vel) { return amount ? 1 - amount + amount * vel : 1; }
 
+	// チップ系の波形に、太さの段の変化（dutyEnv）と出だしの高さの変化（pitchAtk）を付けた声（04b_06。METHODS.osc から使う）
+	function oscShaped(p, freq) {
+		const steps = Array.isArray(p.dutyEnv) ? p.dutyEnv.filter((x) => Array.isArray(x) && x.length >= 2).map(([t, d]) => [Math.round(t * SR), Math.min(0.95, Math.max(0.05, d))]) : [];
+		const atk = p.pitchAtk || 0, atkS = Math.max(1, Math.round((p.pitchAtkTime || 0.03) * SR));
+		const dt0 = freq / SR;
+		let ph = 0, i = 0, si = 0, duty = p.duty === undefined ? 0.5 : p.duty;
+		return () => {
+			while (si < steps.length && i >= steps[si][0]) duty = steps[si++][1];
+			const dt = atk && i < atkS ? dt0 * Math.pow(2, atk * (1 - i / atkS) / 12) : dt0;
+			let v;
+			switch (p.wave) {
+				case 'pulse': v = oscPulse(ph, dt, duty); break;
+				case 'triangle': v = 4 * Math.abs(ph - 0.5) - 1; break;
+				case 'saw': v = oscSaw(ph, dt); break;
+				default: v = Math.sin(2 * Math.PI * ph);
+			}
+			ph += dt; if (ph >= 1) ph -= 1;
+			i++;
+			return v;
+		};
+	}
+
 	// 方式ごとの「1音の声」を作る関数。(p＝合わせたパラメータ, freq, vel, seed) → 1サンプルごとに voice(t, e)（e＝音量のエンベロープ）を呼ぶと値を返す
 	const METHODS = {
 		// 1つの波形（チップ系）
+		// 04b_06（どれも既定はオフ。無ければ前と同じ音）：
+		//   dutyEnv：[[秒, 太さ], …] 時刻ごとに矩形波の太さを切り替える（チップ音源のように段で変える。最初の時刻より前は params.duty）
+		//   pitchAtk・pitchAtkTime：出だしだけ高さを pitchAtk 半音ずらし、pitchAtkTime 秒でまっすぐ 0 に戻す
 		osc(p, freq) {
+			if (p.dutyEnv || p.pitchAtk) return oscShaped(p, freq);
 			const dt = freq / SR;
 			let ph = 0;
 			const adv = () => { ph += dt; if (ph >= 1) ph -= 1; };
@@ -333,7 +406,9 @@
 			const poles = p.lpPoles || 1;
 			const pulse = p.wave === 'pulse', duty = p.duty || 0.5;
 			const vib = p.vibRate ? 2 * Math.PI * p.vibRate / SR : 0, vibDepth = p.vibDepth || 0, vibDelay = p.vibDelay || 0;
-			const fms = p.formants || null;
+			// vowel（04b_05）：母音の帯域を VOWELS から選ぶ（formants より優先）。singer：歌手の共鳴（singerFreq Hz、共鳴 singerRes）を量 singer で足す
+			let fms = (p.vowel && VOWELS[p.vowel]) || p.formants || null;
+			if (p.singer > 0) fms = (fms || []).concat([[p.singerFreq || 2800, p.singerRes === undefined ? 0.8 : p.singerRes, p.singer]]);
 			const svfs = fms ? fms.map(() => makeSvf()) : null;
 			const dry = p.formantDry === undefined ? 1 : p.formantDry;
 			const ci = p.center && n % 2 ? (n - 1) / 2 : -1, cExtra = ci >= 0 ? p.center - 1 : 0;  // 真ん中の本の重み（音の高さがはっきりする）
@@ -385,24 +460,47 @@
 		// noise：ノイズ（ハンマー・息）。量 noise、時定数 noiseDecay 秒で noiseSus まで減る。帯域の中心＝高さ×noiseMul（noiseMax まで）、共鳴 noiseRes。
 		// noiseVel：強さ（v）でノイズの量を変える量（velBright と同じ考え方。強いほど息が多い）。
 		// vibRate・vibDepth・vibDelay は FM と同じ。ナイキストに近い倍音は鳴らさない
-		additive(p, freq, vel, seed) {
+		// 04b_05 で足したもの（無ければ前と同じ音）：
+		//   drawbars：オルガンのドローバー（harm・amps・decays の代わり。perc・percHarm・percDecay でパーカッション。drawbarPartials を見る）
+		//   inharmOct：非調和性を高さで変える（B＝inharm × 2^(inharmOct ×（MIDI − 60）÷ 12)。0.02 まで）
+		//   unison：1音を何本かの弦で鳴らし、±unison セント（シードで 0.7～1.3倍）ずらしてうならせる。unisonSplit [a, b]：a より低いと 1本、b より低いと 2本、ほかは 3本
+		//   rotRate・rotDepth・rotPitch：ロータリー風の揺らぎ（速さ Hz・音量の揺れ・高さの揺れ）。上の倍音ほど深く揺れる。曲の中の時刻で回すので和音はそろう
+		additive(p, freq, vel, seed, start) {
 			const bright = brightness(p.velBright, vel);
-			const B = p.inharm || 0;
-			const rs = [], as = [], ks = [];
+			const dbp = p.drawbars ? drawbarPartials(p) : null;
+			const harm = dbp ? dbp.harm : p.harm, amps = dbp ? dbp.amps : p.amps, decays = dbp ? dbp.decays : p.decays;
+			const midi = 69 + 12 * Math.log2(freq / 440);
+			const B = p.inharmOct ? Math.min(0.02, (p.inharm || 0) * Math.pow(2, p.inharmOct * (midi - 60) / 12)) : (p.inharm || 0);
+			let det = [1];
+			if (p.unison) {
+				const sp = p.unisonSplit || [0, 0];
+				const ns = midi < sp[0] ? 1 : midi < sp[1] ? 2 : 3;
+				const base = ns === 1 ? [0] : ns === 2 ? [0.5, -0.5] : [0, 1, -1];
+				const ur = makeRng(seed ^ 0x3c6ef372);  // ノイズの乱数とは別
+				det = base.map((b) => Math.pow(2, p.unison * b * (0.7 + 0.6 * ur()) / 1200));
+			}
+			const rs = [], as = [], ks = [], hs = [];
 			const t60 = p.decay ? p.decay * Math.pow(261.63 / freq, p.decayPitch || 0) : 0;
 			let sum = 0;
-			for (let q = 0; q < p.harm.length; q++) {
-				const h = p.harm[q];
+			for (let q = 0; q < harm.length; q++) {
+				const h = harm[q];
 				const r = B ? h * Math.sqrt(1 + B * h * h) : h;
 				if (freq * r > SR * 0.42) continue;
-				const amp = p.amps[q] * (h > 1 ? Math.pow(bright, (h - 1) * 0.5) : 1);
-				rs.push(r * freq / SR); as.push(amp); sum += p.amps[q];
-				if (p.decays) {  // 部分音ごとの減衰（C4 で 1/1000 になる秒数。高さで decayPitch の分だけ変える。0 で減衰しない）
-					const d = p.decays[q] * Math.pow(261.63 / freq, p.decayPitch || 0);
-					ks.push(d ? Math.exp(-6.9078 / (d * SR)) : 1);
-				} else ks.push(t60 ? Math.exp(-6.9078 * (1 + (p.partialDecay || 0) * (h - 1)) / (t60 * SR)) : 1);  // 1サンプルごとにかける倍率（その秒数で 1/1000）
+				const amp = amps[q] * (h > 1 ? Math.pow(bright, (h - 1) * 0.5) : 1);
+				sum += amps[q];
+				let k;
+				if (decays) {  // 部分音ごとの減衰（C4 で 1/1000 になる秒数。高さで decayPitch の分だけ変える。0 で減衰しない）
+					const d = decays[q] * Math.pow(261.63 / freq, p.decayPitch || 0);
+					k = d ? Math.exp(-6.9078 / (d * SR)) : 1;
+				} else k = t60 ? Math.exp(-6.9078 * (1 + (p.partialDecay || 0) * (h - 1)) / (t60 * SR)) : 1;  // 1サンプルごとにかける倍率（その秒数で 1/1000）
+				for (const m of det) { rs.push(r * m * freq / SR); as.push(amp / det.length); ks.push(k); hs.push(h); }
 			}
 			const np = rs.length;
+			const rot = p.rotRate ? 2 * Math.PI * p.rotRate / SR : 0, rotDepth = p.rotDepth || 0, rotPitch = p.rotPitch || 0;
+			const rot0 = rot * (start || 0);
+			const am = rot ? new Float64Array(np).fill(1) : null;
+			const rw = rot ? hs.map((h) => Math.min(1, 0.3 + 0.2 * h)) : null;  // 揺れの深さの重み（低い音ほど浅い）
+			let kRot = 1;
 			for (let q = 0; q < np; q++) as[q] /= sum || 1;
 			const ph = new Float64Array(np);
 			const nVel = brightness(p.noiseVel, vel);  // 強く吹くほど息のノイズを多く（noiseVel 0 か無しなら変えない）
@@ -415,13 +513,20 @@
 			return () => {
 				const t = i / SR;
 				let v = 0;
-				for (let q = 0; q < np; q++) { v += as[q] * Math.sin(2 * Math.PI * ph[q]); as[q] *= ks[q]; }
+				if (rot) {
+					if (i % CH_STEP === 0) {
+						const a = rot0 + rot * i;
+						for (let q = 0; q < np; q++) am[q] = 1 - rotDepth * rw[q] * (0.5 + 0.5 * Math.sin(a + 0.7 * hs[q]));
+						kRot = 1 + rotPitch * Math.cos(a);
+					}
+					for (let q = 0; q < np; q++) { v += as[q] * am[q] * Math.sin(2 * Math.PI * ph[q]); as[q] *= ks[q]; }
+				} else for (let q = 0; q < np; q++) { v += as[q] * Math.sin(2 * Math.PI * ph[q]); as[q] *= ks[q]; }
 				if (noise) {
 					const nl = nSus + (noise - nSus) * Math.exp(-t / nDecay);
 					v += svf.step(rng() * 2 - 1, nfc, nRes).bp * nl;
 				}
 				i++;
-				const kv = vib && t > vibDelay ? 1 + vibDepth * Math.min(1, (t - vibDelay) * 2) * Math.sin(vib * i) : 1;
+				const kv = (vib && t > vibDelay ? 1 + vibDepth * Math.min(1, (t - vibDelay) * 2) * Math.sin(vib * i) : 1) * kRot;
 				for (let q = 0; q < np; q++) { ph[q] += rs[q] * kv; if (ph[q] >= 1) ph[q] -= 1; }
 				return v;
 			};
@@ -560,8 +665,24 @@
 			const rate = trem ? trem.rate : (p.bowRate || TREMOLO.rate);
 			shape = Object.assign({}, shape, { trem: 2 * Math.PI * rate / SR, tremDepth: p.bowDepth === undefined ? TREMOLO.depth : p.bowDepth });
 		}
-		const voice = method(p, freq, vel, seed);
+		const voice = method(p, freq, vel, seed, start);  // start は加算合成のロータリー風の揺らぎだけが使う（04b_05）
 		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0, shape);
+		// 疑似コーラス（04b_06）：dualCents セントずらした同じ音を、別のチャンネルのように量 dualMix で重ねる（既定 0.5）
+		const dual = +p.dualCents || 0, dualMix = p.dualMix === undefined ? 0.5 : +p.dualMix;
+		if (dual && dualMix > 0) {
+			const f2 = freq * Math.pow(2, dual / 1200);
+			renderEnv(out.L, out.R, start, dur, method(p, f2, vel, seed ^ 0x2545f491, start), env, gain * dualMix, out.pan || 0, shape);
+		}
+		// 疑似エコー（04b_06）：echo（0～0.9）倍ずつ小さくした同じ音を echoDelay 秒（既定 0.15）おきに echoRepeat 回（既定 2）。重ねた音（dual）は繰り返さない
+		const echo = Math.min(0.9, +p.echo || 0);
+		if (echo > 0) {
+			const dS = Math.max(1, Math.round((p.echoDelay || 0.15) * SR)), reps = Math.max(1, Math.min(8, Math.round(p.echoRepeat || 2)));
+			let g = gain;
+			for (let k = 1; k <= reps; k++) {
+				g *= echo;
+				renderEnv(out.L, out.R, start + k * dS, dur, method(p, freq, vel, seed, start + k * dS), env, g, out.pan || 0, shape);
+			}
+		}
 	}
 
 	// 声 voice にエンベロープをかけて足す（前の renderTone と同じ計算）。

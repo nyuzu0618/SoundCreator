@@ -3,6 +3,8 @@
  *   node tools/instrument_demo.js <楽器ID[,楽器ID…]|acoustic|all> [--out フォルダ]
  *   node tools/instrument_demo.js compare [--out フォルダ]  … 聞き比べ：全楽器で同じ4小節（和音つき）。既定の出力先は 試聴/04_楽器/聞き比べ/（NN_<楽器ID>.wav）
  *   node tools/instrument_demo.js song [--out フォルダ]     … basic_bright（シード 102）を元の音色・生楽器風A・B で書き出す（同じフォルダ）
+ *   node tools/instrument_demo.js compare04b [--out フォルダ] … 04b で足した楽器の聞き比べ（試聴/04b_楽器の拡張/聞き比べ/一覧_NN_<楽器ID>.wav）
+ *   node tools/instrument_demo.js song04b [--out フォルダ]    … RPG の町・戦闘、ホラー探索を元の音色と 04b の楽器で（試聴/04b_楽器の拡張/曲/）
  *   node tools/instrument_demo.js <キットID[,キットID…]|drums> [--out フォルダ]
  *     … ドラム：1キットにつき1つの WAV（<キットID>.wav）：0～13 番を DRUM_STEP 秒おきに順に鳴らす。既定の出力先は 試聴/04_楽器/ドラム/
  *     … 1楽器につき1つの WAV（<楽器ID>.wav）：音階（音域の中ほどから1オクターブ上がって下がる）→ 和音（ド・ミ・ソ、ラ・ド・ミ）→ 短いフレーズ（強さを変える）
@@ -119,6 +121,37 @@ const SONG_SETS = {
 	'生楽器風B': { melody: 'brass', chord: 'strings', bass: 'guitar', drums: 'kit_orchestral' },
 };
 
+// ------------------------------------------------------------ 区分04b の楽器の試聴（04b_07）
+//   node tools/instrument_demo.js compare04b [--out フォルダ] … 04b で足した楽器すべてで聞き比べと同じフレーズ（音域に合わせてオクターブを移す）。
+//                                                              既定の出力先は 試聴/04b_楽器の拡張/聞き比べ/（一覧_NN_<楽器ID>.wav）
+//   node tools/instrument_demo.js song04b [--out フォルダ]    … RPG の町・戦闘、ホラー探索を、元の音色と 04b の楽器に差し替えた版で（既定 試聴/04b_楽器の拡張/曲/）
+const OUT_04B = path.join(__dirname, '..', '..', '..', '試聴', '04b_楽器の拡張');
+const NEW_04B = ['glockenspiel', 'xylophone', 'celesta', 'musicbox', 'marimba2',  // 04b_01 鍵盤打楽器
+	'oboe', 'bassoon', 'sax', 'horn', 'trombone', 'tuba', 'ocarina', 'recorder', 'panflute',  // 04b_02 管
+	'acousticbass', 'electricbass', 'synthbass', 'violin', 'cello', 'koto', 'shamisen', 'banjo',  // 04b_03 低音・弦・和楽器
+	'organ2', 'piano2', 'choir2', 'timpani'];  // 04b_05 作り込み
+// 聞き比べのフレーズ（真ん中 MIDI 70 あたり）を楽器の音域の真ん中へ、オクターブ単位で移す
+function shiftFor(def) { return Math.round(((def.range[0] + def.range[1]) / 2 - 70) / 12) * 12; }
+function compareShifted(id) {
+	const sh = shiftFor(I.getInstrument(id));
+	const steps = 64;
+	const N = Math.round((steps * STEP + TAIL_SEC) * SR);
+	const left = new Float32Array(N), right = new Float32Array(N);
+	const out = { L: left, R: right, gain: VOLUME, pan: 0 };
+	const at = (s) => Math.round(s * STEP * SR);
+	COMPARE_CHORDS.forEach((chord, k) => { for (const m of chord) I.renderNote(out, at(k * 16), Math.round(15 * STEP * SR * 0.92), m + sh, 0.55, id, null); });
+	for (const [s, l, m, v] of COMPARE_MELODY) I.renderNote(out, at(s), Math.round(l * STEP * SR * 0.92), m + sh, v, id, null);
+	const fade = Math.round(SR * 0.01);
+	for (let i = 0; i < fade; i++) { const g = i / fade; left[N - 1 - i] *= g; right[N - 1 - i] *= g; }
+	return { left, right, shift: sh };
+}
+// 差し替える楽器（パートの順番ごと。null は元のまま）。params は差し替えた楽器のパラメータ（元の params に重ねる）
+const SONGS_04B = [
+	{ style: 'rpg_town', seed: 1, set: [{ i: 'oboe' }, { i: 'celesta' }, { i: 'piano2' }, { i: 'acousticbass' }, null] },
+	{ style: 'rpg_battle', seed: 1, set: [{ i: 'horn' }, { i: 'violin', p: { human: 0.4 } }, { i: 'organ2' }, { i: 'electricbass' }, null, null] },
+	{ style: 'hor_explore', seed: 1, set: [{ i: 'piano2' }, { i: 'musicbox' }, { i: 'choir2', p: { vowel: 'u' } }, { i: 'cello', p: { artic: 'tremolo' } }] },
+];
+
 function writeWav(file, a, label) {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, E.toWav(a.left, a.right));
@@ -133,6 +166,25 @@ function main(argv) {
 	if (argv[0] === 'compare') {
 		// 01_square.wav … の順（チップ系 → 生楽器風）
 		idsOf('all').forEach((id, k) => writeWav(path.join(outArg || COMPARE_OUT, String(k + 1).padStart(2, '0') + '_' + id + '.wav'), compareDemo(id), `${id}（${I.getInstrument(id).label}）`));
+		return true;
+	}
+	if (argv[0] === 'compare04b') {
+		NEW_04B.forEach((id, k) => {
+			const a = compareShifted(id);
+			writeWav(path.join(outArg || path.join(OUT_04B, '聞き比べ'), '一覧_' + String(k + 1).padStart(2, '0') + '_' + id + '.wav'), a,
+				`${id}（${I.getInstrument(id).label}${a.shift ? `、${a.shift > 0 ? '+' : ''}${a.shift / 12}オクターブ` : ''}）`);
+		});
+		return true;
+	}
+	if (argv[0] === 'song04b') {
+		for (const { style, seed, set } of SONGS_04B) {
+			for (const swap of [false, true]) {
+				const song = E.generate({ style, seed });
+				if (swap) song.parts.forEach((p, k) => { const s = set[k]; if (s) { p.instrument = s.i; if (s.p) p.params = Object.assign({}, p.params, s.p); } });
+				writeWav(path.join(outArg || path.join(OUT_04B, '曲'), `${style}_${swap ? '04b楽器' : '元の音色'}.wav`), E.render(song),
+					`${style} ${swap ? '04b楽器' : '元の音色'}（${song.parts.map((p) => p.role + '=' + p.instrument).join(' ')}）`);
+			}
+		}
 		return true;
 	}
 	if (argv[0] === 'song') {
@@ -165,4 +217,4 @@ if (require.main === module) {
 	process.exitCode = ok ? 0 : 1;
 }
 
-module.exports = { demo, drumDemo, compareDemo, idsOf };
+module.exports = { demo, drumDemo, compareDemo, idsOf, compareShifted, NEW_04B };

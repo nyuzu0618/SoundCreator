@@ -111,6 +111,7 @@
 		if (!layers.length) layers.push(normalizeLayer({}));
 		const importance = IMPORTANCES.includes(data.importance) ? data.importance : DEFAULT_SFX.importance;
 		const imp = IMPORTANCE[importance];
+		const inst = normalizeInst(data.inst, importance);  // 無ければ項目ごと付けない（前と同じデータ）
 		return {
 			version: 1,
 			name: typeof data.name === 'string' && data.name ? data.name : DEFAULT_SFX.name,
@@ -121,6 +122,7 @@
 			peak: clamp(num(data.peak, imp.peak), PEAK.min, PEAK.max),
 			loop: data.loop === true,
 			layers,
+			...(inst ? { inst } : {}),
 		};
 	}
 
@@ -145,6 +147,17 @@
 					if (l[key] !== undefined && !Number.isFinite(Number(l[key]))) e.push(`${n}：${label}（${key}）が数値ではありません`);
 				}
 			});
+		}
+		if (data.inst !== undefined) {  // 楽器の1音の層（04b_06）
+			const v = data.inst;
+			if (!v || typeof v !== 'object') e.push('楽器の層（inst）がオブジェクトではありません');
+			else {
+				if (v.instrument !== undefined && !isInstId(v.instrument)) e.push('楽器の層：楽器 ' + v.instrument + ' はありません（ドラムキットは使えません）');
+				if (v.scale !== undefined && !INST_SCALES[v.scale]) e.push('楽器の層：音階 ' + v.scale + ' はありません（major / minor）');
+				for (const key of INST_PARAMS.map((x) => x[0]).concat(['note'])) {
+					if (v[key] !== undefined && !Number.isFinite(Number(v[key]))) e.push(`楽器の層：${key} が数値ではありません`);
+				}
+			}
 		}
 		if (data.loop !== undefined && typeof data.loop !== 'boolean') e.push('loop は true か false です');
 		if (data.importance !== undefined && !IMPORTANCES.includes(data.importance)) e.push('重要度 ' + data.importance + ' はありません（' + IMPORTANCES.join(' / ') + '）');
@@ -172,6 +185,57 @@
 		return { version: 1, name: se.file || 'se_new', seed: 777, importance: 'medium', preGap: 0, peak: clamp(num(se.volume, 0.5), PEAK.min, PEAK.max), layers };
 	}
 
+	// ------------------------------------------------------------ 楽器の1音の層（04b_06）
+	// data.inst（省略できる。無ければ前と同じ音）：楽器（Instruments の楽器 ID。ドラムキットは不可）の1音を、ほかの層に重ねる。
+	//   高さ：曲の調 key（0＝ド～11）・scale（major / minor）・degree（1～7 度）・octave（5 で ド5＝MIDI 72 の段）。note（MIDI）を書けばそちらを使う
+	//   count：重ねる音の数 1～3（もと → 5度 → 3度）。書かなければ重要度で決まる（INST_COUNT。大きいほど多い）
+	//   len（音を伸ばす ms）・vel（強さ）・volume（ほかの層との量の比）・delay（開始の遅れ ms）・stagger（音ごとにずらす ms）
+	// 層の数の上限（MAX_LAYERS）には数えない
+	const INST_SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10] };
+	const INST_COUNT = { small: 1, medium: 1, large: 2, huge: 3 };
+	const INST_STACK = [0, 4, 2];  // もとの度数から何度上を重ねるか（音階の段の数）：1度・5度・3度
+	const INST_TAIL_SEC = 4;       // 余韻の上限（秒）
+	// [項目, 最小, 最大, 既定, 整数にする]
+	const INST_PARAMS = [['key', 0, 11, 0, true], ['degree', 1, 7, 1, true], ['octave', 2, 7, 5, true], ['count', 1, 3, null, true],
+		['len', 20, 3000, 300, false], ['vel', 0.05, 1, 0.8, false], ['volume', 0, 1, 0.6, false], ['delay', 0, 2000, 0, false], ['stagger', 0, 500, 0, false]];
+	const INST_DEFAULT_ID = 'tubularbell';
+	function isInstId(id) { const def = Instruments.getInstrument(id); return !!def && def.category !== 'drum'; }
+	function instIds() { return Instruments.INSTRUMENTS.filter((d) => d.category !== 'drum').map((d) => d.id); }
+
+	function normalizeInst(v, importance) {
+		if (!v || typeof v !== 'object') return null;
+		const o = { instrument: isInstId(v.instrument) ? v.instrument : INST_DEFAULT_ID, scale: INST_SCALES[v.scale] ? v.scale : 'major' };
+		for (const [key, min, max, def, int] of INST_PARAMS) {
+			const x = clamp(num(v[key], def === null ? INST_COUNT[importance] : def), min, max);
+			o[key] = int ? Math.round(x) : x;
+		}
+		if (v.note !== undefined && Number.isFinite(Number(v.note))) o.note = clamp(Math.round(Number(v.note)), 24, 108);
+		return o;
+	}
+
+	// 鳴らす MIDI の並び（count 個）
+	function instMidis(o) {
+		const sc = INST_SCALES[o.scale];
+		return INST_STACK.slice(0, o.count).map((step) => {
+			if (o.note !== undefined) return o.note + sc[step];  // note をもと（1度）にした音階
+			const k = o.degree - 1 + step;
+			return 12 * (o.octave + 1) + o.key + sc[k % 7] + 12 * Math.floor(k / 7);
+		});
+	}
+
+	// 楽器の層を描く（モノラル。最後の無音は切る）
+	function renderInst(o) {
+		const dur = ms2s(o.len), st = ms2s(o.delay), sg = ms2s(o.stagger);
+		const midis = instMidis(o);
+		const N = st + sg * (midis.length - 1) + dur + SR * INST_TAIL_SEC;
+		const L = new Float32Array(N), R = new Float32Array(N);
+		const out = { L, R, gain: o.volume, pan: 0 };
+		midis.forEach((m, k) => Instruments.renderNote(out, st + k * sg, dur, m, o.vel, o.instrument, null));
+		let end = N;
+		while (end > 0 && Math.abs(L[end - 1]) < 1e-5) end--;
+		return L.subarray(0, Math.max(1, end));
+	}
+
 	// ------------------------------------------------------------ 書き出し
 	// 層を1つ描く（モノラル）。乱数（ノイズ）はシードと層の番号で決まる
 	// 層の時間の割り付け（サンプル数）。total がその層の長さ（開始の遅れ・やまびこ・フィルターの余韻を含む）
@@ -195,7 +259,7 @@
 	// 効果音の音の部分の長さ（ms。直前の間を除く）。render と同じ数え方
 	function soundMs(data) {
 		const d = normalize(data);
-		const N = Math.max(1, ...d.layers.map((l) => layerPlan(l).total));
+		const N = Math.max(1, ...d.layers.map((l) => layerPlan(l).total), d.inst ? renderInst(d.inst).length : 0);
 		return (d.loop ? N - loopFadeS(N) : N) / SR * 1000;
 	}
 
@@ -272,6 +336,7 @@
 	function render(data) {
 		const d = normalize(data);
 		const bufs = d.layers.map((l, i) => renderLayer(l, d.seed, i));
+		if (d.inst) bufs.push(renderInst(d.inst));  // 楽器の1音の層（04b_06）
 		const N = Math.max(1, ...bufs.map((b) => b.length));
 		const mix = new Float32Array(N);
 		for (const b of bufs) for (let i = 0; i < b.length; i++) mix[i] += b[i];
@@ -986,5 +1051,6 @@
 		SOURCES, LAYER_TYPES, IMPORTANCES, IMPORTANCE, PARAMS, DEFAULT_LAYER, DEFAULT_SFX, MAX_LAYERS, MAX_PRE_GAP, PEAK,
 		parseNotes, normalize, validate, isLegacy, fromLegacy, render, soundMs, SLOW_RATE, renderSlow, exportFiles,
 		KINDS, generate, mutate, variations, scaleSteps, SETS, generateSet, PRESET_SEED, PRESET_GROUPS, getPreset, LOOP_FADE_MS,
+		INST_SCALES, INST_COUNT, INST_PARAMS, instIds, instMidis,
 	};
 });
