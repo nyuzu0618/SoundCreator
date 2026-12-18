@@ -14,6 +14,7 @@
  *   node tools/check.js slow <効果音データ.json> [倍率]            … スロー版（renderSlow。0.5〜0.8、既定 0.6）を調べる
  *   node tools/check.js preset <グループ|all> [--out フォルダ]      … ジャンル別のプリセット（rpg_battle など）を調べる（--out でグループごとのフォルダに WAV を書き出す）
  *   node tools/check.js ref                                    … basic_* 9曲が 04_01 の前の WAV とサンプル単位で同じか（tools/samples/basic_ref.json）
+ *   node tools/check.js dyn                                    … 強弱カーブ（tools/dyn_check.js）：全楽器・ドラムが弱→強で単調か・expression 0 で前と同じか
  *   node tools/check.js pitch <楽器ID|all>                      … A4（440Hz）を鳴らして音の高さが ±5セント以内か
  *   node tools/check.js inst <楽器ID|acoustic|all>             … 楽器の試聴（tools/instrument_demo.js）：NaN なし・割れない・最後が無音へ＋音の高さ
  *   node tools/check.js all                                    … 下の TARGETS をまとめて調べる
@@ -44,6 +45,7 @@ const PITCH_SKIP = { pad: 'のこぎり波2本（1倍と 1.006倍）の重ね。
 const TARGETS = [
 	// 02_08：基本スタイル3つ × シード 101～103（前の雰囲気 calm / bright / intense を移したもの）
 	...['basic_calm', 'basic_bright', 'basic_intense'].flatMap((id) => [101, 102, 103].map((seed) => ({ type: 'style', id, seed }))),
+	{ type: 'dyn' },  // 04c_01：強弱カーブ（弱→強で単調・弱い音が小さすぎない・expression 0 で前と同じ）
 	{ type: 'ref' },  // 04_01：楽器の仕組みを変えても basic_* の音が変わらない
 	{ type: 'inst', ids: 'acoustic' },  // 04_02～：生楽器風の試聴と音の高さ
 	{ type: 'pitch', ids: 'chip' },     // 04_02：チップ系の音の高さ
@@ -674,6 +676,7 @@ function main(argv) {
 	if (cmd === 'wav') return checkWav(args[0], kind);
 	if (cmd === 'levels') return checkLevels(args);
 	if (cmd === 'ref') return checkRef();
+	if (cmd === 'dyn') return require('./dyn_check.js').checkDyn();
 	if (cmd === 'pitch') return InstDemo.idsOf(args[0]).reduce((ok, id) => checkPitch(id) && ok, true);
 	if (cmd === 'inst') return InstDemo.idsOf(args[0]).reduce((ok, id) => checkInstrument(id) && ok, true);
 	if (cmd === 'all') {
@@ -708,6 +711,7 @@ function main(argv) {
 			else if (t.type === 'sfxLegacy') for (const se of Sfx.PRESETS) ok = checkSfx(se.file + '（古い形）', se) && ok;
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
 			else if (t.type === 'ref') ok = checkRef() && ok;
+			else if (t.type === 'dyn') ok = require('./dyn_check.js').checkDyn() && ok;
 			else if (t.type === 'pitch') for (const id of InstDemo.idsOf(t.ids)) ok = checkPitch(id) && ok;
 			else if (t.type === 'inst') for (const id of InstDemo.idsOf(t.ids)) ok = checkInstrument(id) && ok;
 			else if (t.type === 'test') ok = require(t.file).run() && ok;

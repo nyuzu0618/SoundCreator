@@ -259,6 +259,23 @@
 	];
 	// 音の終わりの形（04b_04）：はじく・たたく楽器は止めたあと先に急に減って尾を引く（relCurve 2）。ほかは直線
 	for (const id of ['koto', 'shamisen', 'banjo', 'pizzicato', 'guitar', 'harp', 'glockenspiel', 'xylophone', 'celesta', 'musicbox', 'marimba2']) { const d = INSTRUMENTS.find((x) => x.id === id); if (d) d.relCurve = 2; }
+	// 楽器ごとの強弱カーブ dyn（04c_01）：{ vol, bright, atk, noise }（renderNote の説明を参照）。方式ごとの値に、楽器ごとの上書きを重ねる。
+	// 値を書かない楽器の dyn は、すべて 0（今と同じ音）。expression が 0 なら、どの楽器も dyn は効かない
+	const DYN_BY_METHOD = {
+		osc: { vol: 0.3, bright: 0, atk: 0, noise: 0 },          // チップの波形：音量の曲線だけ（音色の変わる場所がない）
+		fm: { vol: 0.35, bright: 0.6, atk: 0.3, noise: 0 },       // 変調の深さが強さで変わる
+		ks: { vol: 0.3, bright: 0.5, atk: 0, noise: 0 },          // ピックの強さ（高域の量）
+		stack: { vol: 0.35, bright: 0.6, atk: 0.5, noise: 0.6 },  // フィルターの開き・弓のノイズ
+		additive: { vol: 0.35, bright: 0.6, atk: 0.3, noise: 0.6 },  // 倍音の量・息やハンマーのノイズ
+	};
+	const DYN_OVERRIDE = {
+		organ: { vol: 0.1, bright: 0.3, atk: 0, noise: 0.3 }, organ2: { vol: 0.1, bright: 0.3, atk: 0, noise: 0.3 },  // オルガンは強弱が付きにくい
+		pad: { vol: 0.25, bright: 0.4, atk: 0.4, noise: 0 }, synthpad: { vol: 0.25, bright: 0.4, atk: 0.6, noise: 0 },
+		choir: { vol: 0.25, bright: 0.4, atk: 0.6, noise: 0 }, choir2: { vol: 0.25, bright: 0.4, atk: 0.6, noise: 0.3 },
+		brass: { vol: 0.4, bright: 0.7, atk: 0.6, noise: 0 }, horn: { vol: 0.4, bright: 0.7, atk: 0.6, noise: 0.4 },
+		timpani: { vol: 0.3, bright: 0.6, atk: 0, noise: 0.8 }, pianolike: { vol: 0.35, bright: 0.7, atk: 0, noise: 0.8 }, piano2: { vol: 0.35, bright: 0.7, atk: 0, noise: 0.8 },
+	};
+	for (const d of INSTRUMENTS) d.dyn = Object.assign({ vol: 0, bright: 0, atk: 0, noise: 0 }, DYN_BY_METHOD[d.method], DYN_OVERRIDE[d.id]);
 	const INSTRUMENT_MAP = {};
 	for (const d of INSTRUMENTS) INSTRUMENT_MAP[d.id] = d;
 	function getInstrument(id) { return INSTRUMENT_MAP[id] || null; }
@@ -334,7 +351,7 @@
 			const ph = new Float64Array(n);
 			if (p.randPhase) { const rng = makeRng(seed); for (let k = 0; k < n; k++) ph[k] = rng(); }
 			const dts = mul.map((m) => (m === 1 ? dt : dt * m));
-			const fc = Math.max(p.lpMin || 0, Math.min(p.lpMax, freq * p.lpMul * brightness(p.velBright, vel)));
+			const fc = Math.max((p.lpMin || 0) * brightness(p.lpMinVel, vel), Math.min(p.lpMax, freq * p.lpMul * brightness(p.velBright, vel)));  // lpMinVel：弱い音ほど下限（lpMin）も下げる量（強弱カーブ用。無ければ前と同じ）
 			const lpK = 1 - Math.exp(-2 * Math.PI * fc / SR);
 			const poles = p.lpPoles || 1;
 			const pulse = p.wave === 'pulse', duty = p.duty || 0.5;
@@ -539,7 +556,7 @@
 	// 曲の最後からはみ出した余韻は曲の頭に回り込ませるので、ループしてもつなぎ目が出ない
 	function renderNote(out, start, dur, midi, vel, instId, params) {
 		const def = INSTRUMENT_MAP[instId] || INSTRUMENT_MAP.sine;
-		const p = params ? Object.assign({}, def.params, params) : def.params;
+		let p = params ? Object.assign({}, def.params, params) : def.params;
 		// 疑似エコー（echoDelay 秒ずつ遅らせ、echoAmount 倍ずつ小さくした同じ音を echoCount 回）・疑似コーラス（chipChorus セントずらした音を左右に振り分ける）：同じ音を描き足す（既定はオフ）
 		if ((p.echoDelay && p.echoAmount) || p.chipChorus) {
 			const base = Object.assign({}, p, { echoDelay: 0, echoAmount: 0, chipChorus: 0 });
@@ -554,9 +571,21 @@
 			}
 			return;
 		}
+		// 楽器ごとの強弱カーブ（04c_01）。expression（0～1。パートの params。既定 0＝今と同じ音）が大きいほど def.dyn が効く：
+		//   bright：強さで明るさ（velBright）を変える量を足す　noise：強さでノイズ量（noiseVel）を足す　atk：弱いほど立ち上がりをゆっくりに（velAttack）
+		//   vol：音量の曲線をなだらかにする（音量＝強さ^(1-vol×expression)。弱い音が聞こえなくならない）
+		const ex = Math.max(0, Math.min(1, p.expression || 0)), dy = ex && def.dyn;
+		let velPow = 1;
+		if (dy) {
+			p = Object.assign({}, p);
+			if (dy.bright) { p.velBright = Math.min(1, (p.velBright || 0) + ex * dy.bright); p.lpMinVel = ex * dy.bright; }
+			if (dy.noise) p.noiseVel = Math.min(1, (p.noiseVel || 0) + ex * dy.noise);
+			if (dy.atk) p.velAttack = Math.min(1, (p.velAttack || 0) + ex * dy.atk);
+			velPow = 1 - dy.vol * ex;
+		}
 		let env = envOf(def, p.env);
 		let freq = midiToFreq(midi) * (p.cents ? Math.pow(2, p.cents / 1200) : 1);
-		let gain = (out.gain === undefined ? 1 : out.gain) * vel * (INSTRUMENT_MAP[instId] ? def.gain : 0.5);
+		let gain = (out.gain === undefined ? 1 : out.gain) * (velPow === 1 ? vel : Math.pow(vel, velPow)) * (INSTRUMENT_MAP[instId] ? def.gain : 0.5);
 		// 奏法・人間らしさ（04b_04）。どれも無ければ（0 なら）前と同じ音。パートの params に書く：
 		//   humanize（0～1）：音ごとに、シード付き（同じ曲なら同じ音）で 音量 ±1.2dB・高さ ±8セント・出だし ±6ms を揺らす。1 で最大
 		//   velAttack（0～1）：弱い音ほど立ち上がりをゆっくりに（強さ 0 で a が 1+3×velAttack 倍。強さ 1 なら変えない）
@@ -740,12 +769,21 @@
 
 	// ドラムを1音鳴らす（ドラムの入口）。out は { L, R, gain（パートの音量）, pan, rng（あれば kit_chip の 1～3 のノイズに使う） }。
 	// kitId＝kit_xxx、index＝キット内の番号、vel＝強さ 0～1。曲の最後からはみ出した分は頭に回り込む
+	const DRUM_DYN = { vol: 0.3, noise: 0.5, pitch: 0.6 };  // ドラムの強弱カーブ（全キット共通）
 	function renderDrum(out, start, kitId, index, vel) {
 		const kit = DRUM_KITS[kitId] || DRUM_KITS.kit_chip;
 		if (!(index >= 0 && index < kit.length)) return;
-		const gain = (out.gain === undefined ? 1 : out.gain) * (vel === undefined ? 1 : vel);
+		// 強弱カーブ（04c_01）：out.expression（0～1。既定 0＝今と同じ）が大きいほど、弱い打撃はノイズが減り、音の高さの下がり幅が小さく、音量の曲線がなだらかになる
+		const ex = Math.max(0, Math.min(1, out.expression || 0)), v0 = vel === undefined ? 1 : vel;
+		const gain = (out.gain === undefined ? 1 : out.gain) * (ex ? Math.pow(v0, 1 - DRUM_DYN.vol * ex) : v0);
 		const pan = out.pan || 0;
-		const spec = kit[index];
+		let spec = kit[index];
+		if (ex && spec) {
+			const nf = 1 - ex * DRUM_DYN.noise * (1 - v0), pf = 1 - ex * DRUM_DYN.pitch * (1 - v0);
+			spec = Object.assign({}, spec);
+			if (spec.noise) spec.noise = Object.assign({}, spec.noise, { amp: spec.noise.amp * nf });
+			if (spec.tones) spec.tones = spec.tones.map((t) => (t.from ? Object.assign({}, t, { from: 1 + (t.from - 1) * pf }) : t));
+		}
 		if (!spec) { renderChipDrum(out.L, out.R, start, index, gain, pan, out.rng || makeRng(hash(kitId, index, start))); return; }
 		const buf = drumVoice(spec, makeRng(hash(kitId, index, start, vel)));
 		const L = out.L.length;
@@ -907,7 +945,7 @@
 	return {
 		SR, makeRng, pick, hash,
 		INSTRUMENTS, getInstrument, WAVES, WAVE_GAIN, ENVS, DRUM_NAMES,
-		midiToFreq, oscPulse, oscSaw, renderNote, renderDrum, KIT_NAMES, KIT_IDS: Object.keys(DRUM_KITS), kitNames, Reverb,
+		midiToFreq, oscPulse, oscSaw, renderNote, renderDrum, KIT_NAMES, KIT_IDS: Object.keys(DRUM_KITS), DRUM_DYN, kitNames, Reverb,
 		makeSvf, METAL_FREQS, makeMetal, metallic,
 	};
 });
