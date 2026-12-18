@@ -124,6 +124,27 @@
 			params: { harm: [1, 2, 3, 4, 5, 6, 7, 8], amps: [1, 0.5, 0.32, 0.22, 0.15, 0.1, 0.07, 0.05], inharm: 0.0004, decay: 3.5, decayPitch: 0.7, partialDecay: 0.35,
 				velBright: 0.6, noise: 0.4, noiseDecay: 0.006, noiseMul: 4, noiseMax: 6000, noiseRes: 0.3 },
 			range: [28, 100], env: { a: 0.001, d: 0, s: 1, r: 0.18 }, gain: 1.3 },
+		// ---- 既存楽器の作り込み（別 ID。04b_05）
+		// オルガン2：ドローバー 16'・5⅓'・8'・4'・2⅔'・2'・1⅗'・1⅓'・1'（高さの倍率 0.5・1.5・1・2・3・4・5・6・8）を重ね、パーカッション（第3倍音＝高さの 3 倍が速く消える）と、ゆるいロータリー風の揺らぎ（音量 5.5Hz ・高さ 6.2Hz）を足す
+		{ id: 'organ2', label: 'オルガン2（ドローバー）', category: 'acoustic', method: 'additive',
+			params: { harm: [0.5, 1.5, 1, 2, 3, 4, 5, 6, 8, 3], amps: [0.8, 0.3, 1, 0.8, 0.4, 0.45, 0.2, 0.2, 0.15, 0.7], decays: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.18], velBright: 0,
+				noise: 0.06, noiseDecay: 0.004, noiseMul: 6, noiseRes: 0.2, tremRate: 5.5, tremDepth: 0.12, vibRate: 6.2, vibDepth: 0.0012, vibDelay: 0 },
+			range: [36, 96], env: { a: 0.008, d: 0, s: 1, r: 0.06 }, gain: 1.0 },
+		// ピアノ2：非調和性 B を高さで変え（低音は小さく高音は大きく。C4 で 0.0004）、1つの部分音を 2本（±1.2セント）の弦のうなりにする
+		{ id: 'piano2', label: 'ピアノ2', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3, 4, 5, 6, 7, 8], amps: [1, 0.5, 0.32, 0.22, 0.15, 0.1, 0.07, 0.05], inharm: 0.0004, inharmPitch: 1.0, unison: [-1.2, 1.2],
+				decay: 3.5, decayPitch: 0.7, partialDecay: 0.35, velBright: 0.6, noise: 0.4, noiseDecay: 0.006, noiseMul: 4, noiseMax: 6000, noiseRes: 0.3 },
+			range: [28, 100], env: { a: 0.001, d: 0, s: 1, r: 0.18 }, gain: 1.3 },
+		// 合唱風2：母音を選べる（params.vowel：a あ・e え・i い・o お・u う。既定 あ）。歌手の共鳴（2800Hz 付近の帯域 singer）を足す
+		{ id: 'choir2', label: '合唱風2（母音）', category: 'acoustic', method: 'stack',
+			params: { wave: 'pulse', duty: 0.2, voices: 3, spread: 8, center: 2, spreadLow: 0.5, randPhase: true, lpMul: 6, lpMin: 1500, lpMax: 6000, velBright: 0.4,
+				vowel: 'a', singer: [2800, 0.7, 0.4], formantDry: 0.3, vibRate: 5, vibDepth: 0.003, vibDelay: 0.3 },
+			range: [48, 84], env: { a: 0.18, d: 0.3, s: 0.85, r: 0.4 }, gain: 0.7 },
+		// ティンパニ（音程付き）：部分音 1.00 : 1.50 : 1.98 : 2.44、強さ 5:4:3:1、部分音ごとに減衰が違う（上ほど速い）。打った瞬間の低いノイズのバースト。ドラムキットの kit の音（番号 11）は別に残る
+		{ id: 'timpani', label: 'ティンパニ（音程付き）', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 1.5, 1.98, 2.44], amps: [5, 4, 3, 1], decays: [1.6, 1.2, 0.7, 0.35], decayPitch: 0.5, velBright: 0.5,
+				noise: 0.5, noiseDecay: 0.012, noiseMul: 2, noiseMax: 1500, noiseRes: 0.3 },
+			range: [38, 60], env: { a: 0.001, d: 0, s: 1, r: 0.25 }, gain: 1.2 },
 		// ---- 生楽器風・鍵盤打楽器（加算合成。部分音の比率 harm と部分音ごとの減衰 decays を表に書く。基本音以外は速く消える）04b_01
 		// 鉄琴：棒の部分音 1:2.756:5.404:8.933。上の部分音ほどとても速く消え、基本音が長く残る。マレットの硬い音
 		{ id: 'glockenspiel', label: '鉄琴・グロッケン', category: 'acoustic', method: 'additive',
@@ -263,6 +284,14 @@
 	// 強さで明るさを変える倍率。amount 0 なら 1（音は変わらない）
 	function brightness(amount, vel) { return amount ? 1 - amount + amount * vel : 1; }
 
+	// 母音の帯域 [中心 Hz, 共鳴 0～1, 量]（男声の目安。第1〜第3フォルマント）
+	const VOWELS = {
+		a: [[800, 0.75, 1.0], [1150, 0.75, 0.6], [2900, 0.7, 0.3]],
+		e: [[400, 0.75, 1.0], [2000, 0.75, 0.55], [2800, 0.7, 0.3]],
+		i: [[300, 0.75, 1.0], [2300, 0.75, 0.5], [3000, 0.7, 0.3]],
+		o: [[450, 0.75, 1.0], [800, 0.75, 0.6], [2830, 0.7, 0.25]],
+		u: [[325, 0.75, 1.0], [700, 0.75, 0.5], [2530, 0.7, 0.2]],
+	};
 	// 方式ごとの「1音の声」を作る関数。(p＝合わせたパラメータ, freq, vel, seed) → 1サンプルごとに voice(t, e)（e＝音量のエンベロープ）を呼ぶと値を返す
 	const METHODS = {
 		// 1つの波形（チップ系）
@@ -301,7 +330,8 @@
 			const poles = p.lpPoles || 1;
 			const pulse = p.wave === 'pulse', duty = p.duty || 0.5;
 			const vib = p.vibRate ? 2 * Math.PI * p.vibRate / SR : 0, vibDepth = p.vibDepth || 0, vibDelay = p.vibDelay || 0;
-			const fms = p.formants || null;
+			const fmsRaw = p.formants || (p.vowel && VOWELS[p.vowel]) || null;  // vowel：あ・え・い・お・う（a e i o u）。singer：[Hz, 共鳴, 量] 歌手の共鳴を足す
+			const fms = fmsRaw && p.singer ? fmsRaw.concat([p.singer]) : fmsRaw;
 			const svfs = fms ? fms.map(() => makeSvf()) : null;
 			const dry = p.formantDry === undefined ? 1 : p.formantDry;
 			const ci = p.center && n % 2 ? (n - 1) / 2 : -1, cExtra = ci >= 0 ? p.center - 1 : 0;  // 真ん中の本の重み（音の高さがはっきりする）
@@ -363,7 +393,8 @@
 		// vibRate・vibDepth・vibDelay は FM と同じ。ナイキストに近い倍音は鳴らさない
 		additive(p, freq, vel, seed) {
 			const bright = brightness(p.velBright, vel);
-			const B = p.inharm || 0;
+			const B = (p.inharm || 0) * (p.inharmPitch ? Math.pow(freq / 261.63, p.inharmPitch) : 1);  // inharmPitch：高い音ほど非調和性を大きく（べき乗。無しなら一定）
+			const un = p.unison || [0], nu = un.length;  // unison：同じ部分音を数セントずらして重ねる（ピアノの2〜3本の弦のうなり。セントの並び）
 			const rs = [], as = [], ks = [];
 			const t60 = p.decay ? p.decay * Math.pow(261.63 / freq, p.decayPitch || 0) : 0;
 			let sum = 0;
@@ -372,11 +403,13 @@
 				const r = B ? h * Math.sqrt(1 + B * h * h) : h;
 				if (freq * r > SR * 0.42) continue;
 				const amp = p.amps[q] * (h > 1 ? Math.pow(bright, (h - 1) * 0.5) : 1);
-				rs.push(r * freq / SR); as.push(amp); sum += p.amps[q];
+				sum += p.amps[q];
+				let kq;
 				if (p.decays) {  // 部分音ごとの減衰（C4 で 1/1000 になる秒数。高さで decayPitch の分だけ変える。0 で減衰しない）
 					const d = p.decays[q] * Math.pow(261.63 / freq, p.decayPitch || 0);
-					ks.push(d ? Math.exp(-6.9078 / (d * SR)) : 1);
-				} else ks.push(t60 ? Math.exp(-6.9078 * (1 + (p.partialDecay || 0) * (h - 1)) / (t60 * SR)) : 1);  // 1サンプルごとにかける倍率（その秒数で 1/1000）
+					kq = d ? Math.exp(-6.9078 / (d * SR)) : 1;
+				} else kq = t60 ? Math.exp(-6.9078 * (1 + (p.partialDecay || 0) * (h - 1)) / (t60 * SR)) : 1;  // 1サンプルごとにかける倍率（その秒数で 1/1000）
+				for (let u = 0; u < nu; u++) { rs.push(r * freq / SR * (un[u] ? Math.pow(2, un[u] / 1200) : 1)); as.push(amp / nu); ks.push(kq); }
 			}
 			const np = rs.length;
 			for (let q = 0; q < np; q++) as[q] /= sum || 1;
@@ -387,6 +420,7 @@
 			const svf = noise ? makeSvf() : null;
 			const rng = noise ? makeRng(seed) : null;
 			const vib = p.vibRate ? 2 * Math.PI * p.vibRate / SR : 0, vibDepth = p.vibDepth || 0, vibDelay = p.vibDelay || 0;
+			const tRate = p.tremRate ? 2 * Math.PI * p.tremRate / SR : 0, tDepth = p.tremDepth || 0;  // 音量の揺れ（オルガンのロータリー風）
 			let i = 0;
 			return () => {
 				const t = i / SR;
@@ -396,6 +430,7 @@
 					const nl = nSus + (noise - nSus) * Math.exp(-t / nDecay);
 					v += svf.step(rng() * 2 - 1, nfc, nRes).bp * nl;
 				}
+				if (tRate) v *= 1 - tDepth * 0.5 * (1 - Math.cos(tRate * i));
 				i++;
 				const kv = vib && t > vibDelay ? 1 + vibDepth * Math.min(1, (t - vibDelay) * 2) * Math.sin(vib * i) : 1;
 				for (let q = 0; q < np; q++) { ph[q] += rs[q] * kv; if (ph[q] >= 1) ph[q] -= 1; }
