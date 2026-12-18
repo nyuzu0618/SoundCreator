@@ -1409,6 +1409,8 @@
 			progressions: ['i bII i V', 'i bVI bII V', 'i iv bII i', 'i bVI iv V', 'i bII bVII i'],
 			introProgressions: ['i i bII bII', 'i bII i V', 'i i i V'],
 			modulate: [{ at: 0.5, semitones: 1 }],
+			// 強さの変化（04c_03）：イントロ全体でだんだん大きく、ループ部分は4小節（1段階）ごとに盛り上げる
+			cresc: [{ from: 0, to: 'intro', a: 0.55, b: 1 }, { base: 'loop', every: 4, from: 0, to: 4, a: 0.8, b: 1, parts: ['melody', 'counter', 'chord', 'pad'] }],
 			form: 'standard',
 			parts: [
 				{ role: 'melody', patterns: 'melody_intense', range: [62, 81], enter: 'loop' },
@@ -2166,6 +2168,10 @@
 				errs.push(`${id}：dynamics は { level, depth, off（0〜2）, beat: { 拍子: [強さ…] }, phrase: [強さ…], roles: { 役割: {…} } } です`);
 			}
 			else if (!Object.values(d.beat).every((a) => Array.isArray(a) && a.length && a.every(num))) errs.push(`${id}：dynamics.beat は拍子ごとの強さの配列です`);
+		}
+		if (def.cresc !== undefined && !(Array.isArray(def.cresc) && def.cresc.every((c) => c && (c.to === 'intro' || c.to > (c.from || 0))
+			&& (c.a === undefined || (c.a >= 0 && c.a <= 2)) && (c.b === undefined || (c.b >= 0 && c.b <= 2)) && (c.parts === undefined || Array.isArray(c.parts))))) {
+			errs.push(`${id}：cresc は [{ from, to, a, b, parts, base, every }] です（to は from より後）`);
 		}
 		if (!def.palettes || !Object.keys(def.palettes).length) errs.push(`${id}：palettes がありません`);
 		return errs;

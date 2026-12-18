@@ -16,6 +16,7 @@
  *   node tools/check.js ref                                    … basic_* 9曲が 04_01 の前の WAV とサンプル単位で同じか（tools/samples/basic_ref.json）
  *   node tools/check.js dyn                                    … 強弱カーブ（tools/dyn_check.js）：全楽器・ドラムが弱→強で単調か・expression 0 で前と同じか
  *   node tools/check.js expr                                   … 作曲の強弱（tools/expr_check.js）：expression 0 で前と同じ・同じシードで一致・regeneratePart で他のパートが変わらない
+ *   node tools/check.js change                                 … 強さの変化（tools/change_check.js）：のばす音の途中変化・accent・swell・曲の cresc・最大音量
  *   node tools/check.js pitch <楽器ID|all>                      … A4（440Hz）を鳴らして音の高さが ±5セント以内か
  *   node tools/check.js inst <楽器ID|acoustic|all>             … 楽器の試聴（tools/instrument_demo.js）：NaN なし・割れない・最後が無音へ＋音の高さ
  *   node tools/check.js all                                    … 下の TARGETS をまとめて調べる
@@ -48,6 +49,7 @@ const TARGETS = [
 	...['basic_calm', 'basic_bright', 'basic_intense'].flatMap((id) => [101, 102, 103].map((seed) => ({ type: 'style', id, seed }))),
 	{ type: 'dyn' },  // 04c_01：強弱カーブ（弱→強で単調・弱い音が小さすぎない・expression 0 で前と同じ）
 	{ type: 'expr' },  // 04c_02：作曲の強弱（expression 0 で前と同じ・同じシードで一致・パート作り直しで他が変わらない）
+	{ type: 'change' },  // 04c_03：強さの変化（クレッシェンド・アクセント・スウェル・cresc）
 	{ type: 'ref' },  // 04_01：楽器の仕組みを変えても basic_* の音が変わらない
 	{ type: 'inst', ids: 'acoustic' },  // 04_02～：生楽器風の試聴と音の高さ
 	{ type: 'pitch', ids: 'chip' },     // 04_02：チップ系の音の高さ
@@ -680,6 +682,7 @@ function main(argv) {
 	if (cmd === 'ref') return checkRef();
 	if (cmd === 'dyn') return require('./dyn_check.js').checkDyn();
 	if (cmd === 'expr') return require('./expr_check.js').checkExpr();
+	if (cmd === 'change') return require('./change_check.js').checkChange();
 	if (cmd === 'pitch') return InstDemo.idsOf(args[0]).reduce((ok, id) => checkPitch(id) && ok, true);
 	if (cmd === 'inst') return InstDemo.idsOf(args[0]).reduce((ok, id) => checkInstrument(id) && ok, true);
 	if (cmd === 'all') {
@@ -716,6 +719,7 @@ function main(argv) {
 			else if (t.type === 'ref') ok = checkRef() && ok;
 			else if (t.type === 'dyn') ok = require('./dyn_check.js').checkDyn() && ok;
 			else if (t.type === 'expr') ok = require('./expr_check.js').checkExpr() && ok;
+			else if (t.type === 'change') ok = require('./change_check.js').checkChange() && ok;
 			else if (t.type === 'pitch') for (const id of InstDemo.idsOf(t.ids)) ok = checkPitch(id) && ok;
 			else if (t.type === 'inst') for (const id of InstDemo.idsOf(t.ids)) ok = checkInstrument(id) && ok;
 			else if (t.type === 'test') ok = require(t.file).run() && ok;

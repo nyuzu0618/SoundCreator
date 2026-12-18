@@ -579,6 +579,26 @@
 				}
 			}
 		}
+		// 強さの変化（クレッシェンド・デクレッシェンド。04c_03）：def.cresc = [{ from, to（小節）, a, b（from での倍率 → to での倍率）, parts（id か役割。無ければ全パート）,
+		//   base: 'loop'（from・to をループ部分の頭から数える）, every: n（n 小節ごとにくり返す）, to: 'intro'（イントロの終わりまで）}]。曲データの cresc に入る。倍率は expression で効きを決める（0 なら変化なし）
+		const cresc = [];
+		if (expression > 0) {
+			for (const c of def.cresc || []) {
+				const base = c.base === 'loop' ? introBars : 0;
+				const from = Number(c.from) || 0, to = c.to === 'intro' ? introBars : Number(c.to);
+				if (!(to > from)) continue;
+				const ea = 1 + ((c.a === undefined ? 1 : c.a) - 1) * expression, eb = 1 + ((c.b === undefined ? 1 : c.b) - 1) * expression;
+				const every = c.every > 0 ? c.every : 0;
+				for (let k = 0; ; k++) {
+					const off = every ? k * every : 0;
+					if (base + from + off >= bars) break;
+					const e = { from: base + from + off, to: Math.min(bars, base + to + off), a: Math.round(ea * 1000) / 1000, b: Math.round(eb * 1000) / 1000 };
+					if (c.parts) e.parts = c.parts.slice();
+					if (e.to > e.from) cresc.push(e);
+					if (!every) break;
+				}
+			}
+		}
 		// だんだん遅く（ジングルのみ）：def.ritard = { notes（メロディの最後の何音から）, stretch（最後でどれだけ伸ばすか。0.5 なら 1.5倍） }
 		// テンポは変えず、その位置から後の音の開始位置と長さを少しずつ伸ばす（全パート同じように）。拍の数もそのぶん増やす
 		let beatsBase = null;
@@ -634,6 +654,7 @@
 			introBars,
 			master: 0.9,
 			expression,
+			cresc,
 			reverb: { size: 0.5, damp: 0.5, wet: 0.25 },
 			gen,
 			parts,

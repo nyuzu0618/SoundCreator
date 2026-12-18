@@ -603,11 +603,33 @@
 		}
 		const method = METHODS[def.method] || METHODS.osc;
 		const voice = method(p, freq, vel, hash(def.id, midi, start, vel));  // ノイズのシード：同じ曲なら同じ音
-		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0);
+		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0, noteShape(p, vel, dur, velPow));
+	}
+
+	// 音の途中の強さの変化（04c_03）。どれも無ければ null（前と同じ音）。パートの params（または曲の強弱の変化から）：
+	//   velEnd（0～1）：音の終わりの強さ。のばす音の途中で、音量と明るさが vel から velEnd へ滑らかに変わる（クレッシェンド・デクレッシェンド）
+	//   accent（0～1）：頭だけ強く、すぐ（約 0.08 秒で）落ち着く　swell（秒）：弱く入って、その秒数かけて本来の強さへ膨らむ
+	// 明るさは、強さに応じて動く 1 次のローパス（強さ 1 でほぼそのまま、弱いほど高域を減らす）
+	function noteShape(p, vel, dur, velPow) {
+		const hasEnd = p.velEnd !== undefined && p.velEnd !== null && Math.abs(p.velEnd - vel) > 1e-6;
+		const acc = Math.max(0, Math.min(1, p.accent || 0)), swl = Math.max(0, p.swell || 0);
+		if (!hasEnd && !acc && !swl) return null;
+		const v1 = hasEnd ? Math.max(0, Math.min(1, p.velEnd)) : vel;
+		const g1 = hasEnd ? Math.pow(Math.max(v1, 0.02) / Math.max(vel, 0.02), velPow) : 1;
+		let y = 0;
+		return (i, t, x) => {
+			const u = dur > 0 ? Math.min(1, i / dur) : 1;
+			let m = 1 + (g1 - 1) * u, s = vel + (v1 - vel) * u;
+			if (acc) { const a = Math.exp(-t / 0.08); m *= 1 + acc * a; s = Math.min(1, s * (1 + 0.5 * acc * a)); }
+			if (swl) { const w = Math.min(1, t / swl), sw = 0.25 + 0.75 * w * w * (3 - 2 * w); m *= sw; s *= sw; }
+			const fc = 1500 + 14000 * Math.pow(Math.max(0, Math.min(1, s)), 1.5);
+			y += (1 - Math.exp(-2 * Math.PI * fc / SR)) * (x - y);
+			return y * m;
+		};
 	}
 
 	// 声 voice にエンベロープをかけて足す（前の renderTone と同じ計算）
-	function renderEnv(outL, outR, start, durSamples, voice, env, gain, pan) {
+	function renderEnv(outL, outR, start, durSamples, voice, env, gain, pan, shape) {
 		const L = outL.length;
 		const rel = Math.max(1, Math.round(env.r * SR));
 		const total = Math.min(durSamples + rel, L);
@@ -622,7 +644,7 @@
 			const t = i / SR;
 			const e = i < durSamples ? envAt(t) : eOff * (rc1 ? 1 - (i - durSamples) / rel : Math.pow(1 - (i - durSamples) / rel, env.relCurve));
 			if (e < 1e-5 && t > a) break;
-			const v = voice(t, e);
+			const v = shape ? shape(i, t, voice(t, e)) : voice(t, e);
 			const idx = (start + i) % L;
 			outL[idx] += v * e * gl;
 			outR[idx] += v * e * gr;
