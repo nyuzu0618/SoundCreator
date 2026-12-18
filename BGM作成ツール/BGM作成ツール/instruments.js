@@ -239,6 +239,29 @@
 	const INSTRUMENT_MAP = {};
 	for (const d of INSTRUMENTS) INSTRUMENT_MAP[d.id] = d;
 	function getInstrument(id) { return INSTRUMENT_MAP[id] || null; }
+
+	// ------------------------------------------------------------ 奏法と人間らしさ（04b_04）
+	// 楽器ごとの「出だしと終わりの形」（def.style）。チップ系は持たない（前と同じ音）。
+	//   cut：離したあとの減り方。lin＝まっすぐ（前と同じ）／ring＝響きが自然に消える／damp＝押さえて速く止める
+	//   velAttack：弱い音ほど立ち上がりを遅くする量（a ×（1 ＋ velAttack ×（1 − v）））。0 で変えない
+	//   pizz：奏法 pizz のときに代わりに鳴らす楽器
+	const STYLE_GROUPS = [
+		[{ cut: 'ring', velAttack: 0.5 }, ['marimba', 'vibraphone', 'tubularbell', 'glockenspiel', 'xylophone', 'celesta', 'musicbox', 'marimba2', 'harp', 'koto']],
+		[{ cut: 'damp', velAttack: 1 }, ['guitar', 'pizzicato', 'shamisen', 'banjo', 'acousticbass', 'electricbass']],
+		[{ cut: 'lin', velAttack: 1.5, pizz: 'pizzicato' }, ['strings', 'violin', 'cello']],
+		[{ cut: 'ring', velAttack: 1 }, ['flute', 'clarinet', 'oboe', 'bassoon', 'sax', 'ocarina', 'recorder', 'panflute', 'brass', 'horn', 'trombone', 'tuba']],
+		[{ cut: 'damp', velAttack: 0.5 }, ['epiano', 'pianolike']],
+		[{ cut: 'lin', velAttack: 0 }, ['organ']],
+		[{ cut: 'lin', velAttack: 0.6 }, ['synthpad', 'choir', 'synthbass']],
+	];
+	for (const [st, ids] of STYLE_GROUPS) for (const id of ids) if (INSTRUMENT_MAP[id]) INSTRUMENT_MAP[id].style = st;
+	const CH_STEP = 32;  // stack の chorus の揺れを計算する間隔（サンプル）
+	const CUT_K = { lin: 0, ring: 4, damp: 9 };  // 離したあとの減り方の急さ（0＝まっすぐ）
+	// 人間らしさ（params.human 0～1）の最大の揺らぎ：音量 ±dB・音の高さ ±セント・出だしの遅れ（秒、遅れる向きだけ）
+	const HUMAN = { db: 1.5, cents: 4, delay: 0.012 };
+	// 奏法（params.artic）：staccato＝短く切る／tremolo＝弓を細かく往復（音量の速い揺れ）／pizz＝弦をはじく（style.pizz の楽器で鳴らす。無ければ staccato）
+	const STACCATO = { ratio: 0.45, min: 0.05, r: 0.05 };  // 長さ×ratio（min 秒より短くしない）、離したあと r 秒以内
+	const TREMOLO = { rate: 12, depth: 0.6 };  // 1秒に何回往復するか（params.bowRate）・音量の落ち込み（params.bowDepth）
 	// 前からある名前（画面の選択肢・音量のそろえ）。表から作る
 	const WAVES = {}, WAVE_GAIN = {};
 	for (const d of INSTRUMENTS) if (d.category !== 'drum') { WAVES[d.id] = d.label; WAVE_GAIN[d.id] = d.gain; }
@@ -294,6 +317,17 @@
 			const ph = new Float64Array(n);
 			if (p.randPhase) { const rng = makeRng(seed); for (let k = 0; k < n; k++) ph[k] = rng(); }
 			const dts = mul.map((m) => (m === 1 ? dt : dt * m));
+			// chorus（04b_04）：true なら各本の高さを 1Hz 未満でゆっくり別々に揺らす（深さ chorusDepth セント、既定 6。速さ chorusRate～2倍 Hz、既定 0.25）。
+			// 無しなら前と同じ音。揺れは CH_STEP サンプルごとに計算する
+			const chorus = !!p.chorus && n > 1;
+			const adv = chorus ? Float64Array.from(dts) : dts;
+			let chRate = null, chPh = null, chD = 0, chI = 0;
+			if (chorus) {
+				const cr = makeRng(seed ^ 0x27d4eb2d), base = p.chorusRate || 0.25;
+				chD = (p.chorusDepth === undefined ? 6 : p.chorusDepth) * Math.LN2 / 1200;
+				chRate = new Float64Array(n); chPh = new Float64Array(n);
+				for (let k = 0; k < n; k++) { chRate[k] = 2 * Math.PI * Math.min(0.95, base * (1 + cr())) / SR; chPh[k] = 2 * Math.PI * cr(); }
+			}
 			const fc = Math.max(p.lpMin || 0, Math.min(p.lpMax, freq * p.lpMul * brightness(p.velBright, vel)));
 			const lpK = 1 - Math.exp(-2 * Math.PI * fc / SR);
 			const poles = p.lpPoles || 1;
@@ -332,12 +366,13 @@
 					const nl = nSus + (noise - nSus) * Math.exp(-(ni++ / SR) / nDecay);
 					y += nSvf.step(nRng() * 2 - 1, nfc, nRes).bp * nl;
 				}
+				if (chorus && chI++ % CH_STEP === 0) for (let k = 0; k < n; k++) adv[k] = dts[k] * (1 + chD * Math.sin(chRate[k] * chI + chPh[k]));
 				if (vib) {
 					const t = i++ / SR;
 					const kv = t > vibDelay ? 1 + vibDepth * Math.min(1, (t - vibDelay) * 2) * Math.sin(vib * i) : 1;
-					for (let k = 0; k < n; k++) { ph[k] += dts[k] * kv; if (ph[k] >= 1) ph[k] -= 1; }
+					for (let k = 0; k < n; k++) { ph[k] += adv[k] * kv; if (ph[k] >= 1) ph[k] -= 1; }
 				} else {
-					for (let k = 0; k < n; k++) { ph[k] += dts[k]; if (ph[k] >= 1) ph[k] -= 1; }
+					for (let k = 0; k < n; k++) { ph[k] += adv[k]; if (ph[k] >= 1) ph[k] -= 1; }
 				}
 				return y;
 			};
@@ -482,19 +517,56 @@
 	// 1音を描く（楽器の入口）。out は { L, R, gain（パートの音量）, pan }。start・dur はサンプル数。vel は強さ 0～1。
 	// params はパートの params（env や方式のパラメータ）で、楽器の既定値を上書きする。
 	// 曲の最後からはみ出した余韻は曲の頭に回り込ませるので、ループしてもつなぎ目が出ない
+	// 奏法と人間らしさ（04b_04）も params で：artic（staccato / tremolo / pizz）・human（0～1。0 または無しで前と同じ音）・
+	// bowRate・bowDepth（tremolo の速さと深さ）。stack の楽器は chorus（true でゆっくり揺れる。下の stack を見る）
 	function renderNote(out, start, dur, midi, vel, instId, params) {
-		const def = INSTRUMENT_MAP[instId] || INSTRUMENT_MAP.sine;
-		const p = params ? Object.assign({}, def.params, params) : def.params;
-		const env = envOf(def, p.env);
-		const freq = midiToFreq(midi);
+		let def = INSTRUMENT_MAP[instId] || INSTRUMENT_MAP.sine;
+		const known = !!INSTRUMENT_MAP[instId];
+		let artic = params ? params.artic : undefined;
+		let p;
+		if (artic === 'pizz' && def.style && def.style.pizz) {
+			def = INSTRUMENT_MAP[def.style.pizz];  // はじく楽器に替える（パートの params は人間らしさだけ引き継ぐ）
+			p = Object.assign({}, def.params, { human: params.human });
+			artic = undefined;
+		} else {
+			p = params ? Object.assign({}, def.params, params) : def.params;
+			if (artic === 'pizz') artic = 'staccato';
+		}
+		let env = envOf(def, p.env);
+		let freq = midiToFreq(midi);
 		const method = METHODS[def.method] || METHODS.osc;
-		const voice = method(p, freq, vel, hash(def.id, midi, start, vel));  // ノイズのシード：同じ曲なら同じ音
-		const gain = (out.gain === undefined ? 1 : out.gain) * vel * (INSTRUMENT_MAP[instId] ? def.gain : 0.5);
-		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0);
+		const seed = hash(def.id, midi, start, vel);  // ノイズのシード：同じ曲なら同じ音
+		let gain = (out.gain === undefined ? 1 : out.gain) * vel * (known ? def.gain : 0.5);
+		const st = def.style;
+		let shape = null;  // renderEnv の追加の形（無ければ前と同じ計算）
+		const h = Math.max(0, Math.min(1, +p.human || 0));
+		let trem = null;
+		if (h > 0) {
+			const r = makeRng(seed ^ 0x9e3779b9);  // 声の乱数とは別
+			gain *= Math.pow(10, h * HUMAN.db * (2 * r() - 1) / 20);
+			freq *= Math.pow(2, h * HUMAN.cents * (2 * r() - 1) / 1200);
+			start += Math.round(h * HUMAN.delay * r() * SR);
+			if (artic === 'tremolo') trem = { rate: (p.bowRate || TREMOLO.rate) * (1 + 0.08 * h * (2 * r() - 1)) };
+		}
+		if (st) {
+			if (st.velAttack && vel < 1) env = Object.assign({}, env, { a: env.a * (1 + st.velAttack * (1 - vel)) });
+			if (st.cut && CUT_K[st.cut]) shape = { cut: CUT_K[st.cut] };
+		}
+		if (artic === 'staccato') {
+			dur = Math.min(dur, Math.max(Math.round(STACCATO.min * SR), Math.round(dur * STACCATO.ratio)));
+			env = Object.assign({}, env, { r: Math.min(env.r, STACCATO.r) });
+			shape = Object.assign({}, shape, { cut: CUT_K.damp });
+		} else if (artic === 'tremolo') {
+			const rate = trem ? trem.rate : (p.bowRate || TREMOLO.rate);
+			shape = Object.assign({}, shape, { trem: 2 * Math.PI * rate / SR, tremDepth: p.bowDepth === undefined ? TREMOLO.depth : p.bowDepth });
+		}
+		const voice = method(p, freq, vel, seed);
+		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0, shape);
 	}
 
-	// 声 voice にエンベロープをかけて足す（前の renderTone と同じ計算）
-	function renderEnv(outL, outR, start, durSamples, voice, env, gain, pan) {
+	// 声 voice にエンベロープをかけて足す（前の renderTone と同じ計算）。
+	// shape（省略できる）：cut＝離したあとの減り方の急さ（0 でまっすぐ）、trem・tremDepth＝弓のトレモロ（1サンプルあたりの角度・落ち込み）
+	function renderEnv(outL, outR, start, durSamples, voice, env, gain, pan, shape) {
 		const L = outL.length;
 		const rel = Math.max(1, Math.round(env.r * SR));
 		const total = Math.min(durSamples + rel, L);
@@ -504,10 +576,14 @@
 		const envAt = ex ? (t) => (t < a ? t / a : s + (1 - s) * Math.exp(-(t - a) / ex))
 			: (t) => (t < a ? t / a : (t < a + d ? 1 - (1 - s) * (t - a) / d : s));
 		const eOff = envAt(durSamples / SR);
+		const ck = shape && shape.cut ? shape.cut : 0, cEnd = Math.exp(-ck);
+		const relAt = ck ? (x) => (Math.exp(-ck * x) - cEnd) / (1 - cEnd) : (x) => 1 - x;
+		const trem = shape && shape.trem ? shape.trem : 0, tDepth = trem ? shape.tremDepth : 0;
 		for (let i = 0; i < total; i++) {
 			const t = i / SR;
-			const e = i < durSamples ? envAt(t) : eOff * (1 - (i - durSamples) / rel);
+			let e = i < durSamples ? envAt(t) : eOff * relAt((i - durSamples) / rel);
 			if (e < 1e-5 && t > a) break;
+			if (trem) { const c = 0.5 - 0.5 * Math.cos(trem * i); e *= 1 - tDepth * c * c; }  // 弓を返すところで細く落ち込む（出だしは落ち込みの外から始まる）
 			const v = voice(t, e);
 			const idx = (start + i) % L;
 			outL[idx] += v * e * gl;
