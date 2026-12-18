@@ -9,6 +9,7 @@
 	'use strict';
 
 	const { SR, makeRng, hash, oscPulse, oscSaw, makeSvf, makeMetal, METAL_FREQS } = Instruments;
+	const MAX_INST_LAYERS = 3;  // 楽器の層の数の上限（ふつうの層とは別に数える）
 
 	// ------------------------------------------------------------ 決まり
 	const SOURCES = { square: '矩形波', saw: 'のこぎり波', triangle: '三角波', sine: 'サイン波', noise: 'ノイズ', metal: '金属音' };
@@ -111,7 +112,8 @@
 		if (!layers.length) layers.push(normalizeLayer({}));
 		const importance = IMPORTANCES.includes(data.importance) ? data.importance : DEFAULT_SFX.importance;
 		const imp = IMPORTANCE[importance];
-		return {
+		const instLayers = normalizeInstLayers(data.instLayers);
+		return Object.assign({
 			version: 1,
 			name: typeof data.name === 'string' && data.name ? data.name : DEFAULT_SFX.name,
 			seed: Math.floor(num(data.seed, DEFAULT_SFX.seed)) >>> 0,
@@ -121,7 +123,41 @@
 			peak: clamp(num(data.peak, imp.peak), PEAK.min, PEAK.max),
 			loop: data.loop === true,
 			layers,
-		};
+		}, instLayers.length ? { instLayers } : {});
+	}
+
+	// ------------------------------------------------------------ 楽器の層（04b_06）
+	// instLayers：[{ inst（楽器 ID）, midi（音の高さ 24〜108）, volume 0〜1, delay ms, dur ms（鳴らす長さ）, vel 0〜1 }]。無ければ（空なら）今まで通り
+	function normalizeInstLayers(v) {
+		if (!Array.isArray(v)) return [];
+		return v.slice(0, MAX_INST_LAYERS).filter((x) => x && Instruments.getInstrument(x.inst)).map((x) => ({
+			inst: x.inst, midi: Math.round(clamp(num(x.midi, 72), 24, 108)), volume: clamp(num(x.volume, 0.5), 0, 1),
+			delay: clamp(num(x.delay, 0), 0, 2000), dur: clamp(num(x.dur, 200), 20, 2000), vel: clamp(num(x.vel, 0.8), 0, 1),
+		}));
+	}
+	const INST_TAIL_MS = 400, INST_FADE_MS = 80;
+	function instLayerTotal(il) { return ms2s(il.delay + il.dur + INST_TAIL_MS); }
+	function renderInstLayer(il) {
+		const total = instLayerTotal(il);
+		const L = new Float32Array(total + SR * 2), R = new Float32Array(total + SR * 2);  // 余韻が頭へ回り込まないよう長めに描いてから切る
+		Instruments.renderNote({ L, R, gain: il.volume, pan: 0 }, ms2s(il.delay), ms2s(il.dur), il.midi, il.vel, il.inst, null);
+		const out = L.slice(0, total), fade = Math.min(total, ms2s(INST_FADE_MS));
+		for (let i = 0; i < fade; i++) out[total - fade + i] *= 1 - (i + 1) / fade;
+		return out;
+	}
+	// 曲の調に合わせた楽器の層を足した新しいデータを返す。層の数は重要度で増える（小 0・中 1・大 2・特大 3）。
+	// opts：inst（楽器 ID。既定 bell が無いので glockenspiel）、key（主音 'C'〜'B'、'F#' など。既定 C）、minor（短調なら true）、octave（主音の高さ。MIDI。既定 72＝C5）
+	const INST_COUNT = { small: 0, medium: 1, large: 2, huge: 3 };
+	const KEY_PC = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 };
+	function addInstLayers(data, opts) {
+		opts = opts || {};
+		const d = normalize(data), n = INST_COUNT[d.importance] || 0;
+		const inst = Instruments.getInstrument(opts.inst) ? opts.inst : 'glockenspiel';
+		const root = 60 + (KEY_PC[opts.key] || 0) + 12 * Math.round(((opts.octave || 72) - 60 - (KEY_PC[opts.key] || 0)) / 12);
+		const steps = [0, opts.minor ? 3 : 4, 7];  // 主音・3度・5度の順に上がる
+		const list = [];
+		for (let k = 0; k < n; k++) list.push({ inst, midi: root + steps[k], volume: 0.5 - 0.05 * k, delay: 70 * k, dur: 200 + 60 * k, vel: 0.8 });
+		return Object.assign({}, data, { instLayers: list });
 	}
 
 	// まちがいの一覧（空なら OK）
@@ -195,7 +231,7 @@
 	// 効果音の音の部分の長さ（ms。直前の間を除く）。render と同じ数え方
 	function soundMs(data) {
 		const d = normalize(data);
-		const N = Math.max(1, ...d.layers.map((l) => layerPlan(l).total));
+		const N = Math.max(1, ...d.layers.map((l) => layerPlan(l).total), ...(d.instLayers || []).map(instLayerTotal));
 		return (d.loop ? N - loopFadeS(N) : N) / SR * 1000;
 	}
 
@@ -272,6 +308,7 @@
 	function render(data) {
 		const d = normalize(data);
 		const bufs = d.layers.map((l, i) => renderLayer(l, d.seed, i));
+		for (const il of d.instLayers || []) bufs.push(renderInstLayer(il));
 		const N = Math.max(1, ...bufs.map((b) => b.length));
 		const mix = new Float32Array(N);
 		for (const b of bufs) for (let i = 0; i < b.length; i++) mix[i] += b[i];
@@ -984,7 +1021,7 @@
 	return {
 		WAVES: LEGACY_WAVES, PRESETS: LEGACY_PRESETS,
 		SOURCES, LAYER_TYPES, IMPORTANCES, IMPORTANCE, PARAMS, DEFAULT_LAYER, DEFAULT_SFX, MAX_LAYERS, MAX_PRE_GAP, PEAK,
-		parseNotes, normalize, validate, isLegacy, fromLegacy, render, soundMs, SLOW_RATE, renderSlow, exportFiles,
+		MAX_INST_LAYERS, addInstLayers, parseNotes, normalize, validate, isLegacy, fromLegacy, render, soundMs, SLOW_RATE, renderSlow, exportFiles,
 		KINDS, generate, mutate, variations, scaleSteps, SETS, generateSet, PRESET_SEED, PRESET_GROUPS, getPreset, LOOP_FADE_MS,
 	};
 });

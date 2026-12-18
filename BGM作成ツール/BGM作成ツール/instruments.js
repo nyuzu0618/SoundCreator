@@ -295,12 +295,21 @@
 	// 方式ごとの「1音の声」を作る関数。(p＝合わせたパラメータ, freq, vel, seed) → 1サンプルごとに voice(t, e)（e＝音量のエンベロープ）を呼ぶと値を返す
 	const METHODS = {
 		// 1つの波形（チップ系）
+		// チップ楽器のオプション（04b_06。どれも無ければ前と同じ音）：
+		//   dutyTo・dutyTime：矩形波の太さ duty を、dutyTime 秒かけて dutyTo へ変える（太さのエンベロープ）
+		//   pitchFrom・pitchTime：出だしだけ高さが pitchFrom 半音ずれていて、pitchTime 秒で元の高さへ戻る（アタックだけのピッチエンベロープ）
 		osc(p, freq) {
-			const dt = freq / SR;
+			let dt = freq / SR;
 			let ph = 0;
-			const adv = () => { ph += dt; if (ph >= 1) ph -= 1; };
+			const pf = p.pitchFrom && p.pitchTime ? p.pitchFrom : 0, pk = pf ? 1 / (p.pitchTime * SR / 4) : 0;  // pk：1サンプルごとの減り方（時定数＝pitchTime の 1/4）
+			let pe = pf, n = 0;
+			const adv = () => { if (pf) { pe *= 1 - pk; dt = freq / SR * Math.pow(2, pe / 12); } ph += dt; if (ph >= 1) ph -= 1; };
+			const dTo = p.dutyTo !== undefined && p.dutyTime ? p.dutyTo : null;
 			switch (p.wave) {
-				case 'pulse': { const duty = p.duty; return () => { const v = oscPulse(ph, dt, duty); adv(); return v; }; }
+				case 'pulse': return () => {
+					const duty = dTo === null ? p.duty : p.duty + (dTo - p.duty) * Math.min(1, n++ / (p.dutyTime * SR));
+					const v = oscPulse(ph, dt, duty); adv(); return v;
+				};
 				case 'triangle': return () => { const v = 4 * Math.abs(ph - 0.5) - 1; adv(); return v; };
 				case 'saw': return () => { const v = oscSaw(ph, dt); adv(); return v; };
 				default: return () => { const v = Math.sin(2 * Math.PI * ph); adv(); return v; };
@@ -531,8 +540,22 @@
 	function renderNote(out, start, dur, midi, vel, instId, params) {
 		const def = INSTRUMENT_MAP[instId] || INSTRUMENT_MAP.sine;
 		const p = params ? Object.assign({}, def.params, params) : def.params;
+		// 疑似エコー（echoDelay 秒ずつ遅らせ、echoAmount 倍ずつ小さくした同じ音を echoCount 回）・疑似コーラス（chipChorus セントずらした音を左右に振り分ける）：同じ音を描き足す（既定はオフ）
+		if ((p.echoDelay && p.echoAmount) || p.chipChorus) {
+			const base = Object.assign({}, p, { echoDelay: 0, echoAmount: 0, chipChorus: 0 });
+			const g0 = out.gain === undefined ? 1 : out.gain, pan0 = out.pan || 0, cc = p.chipChorus || 0;
+			const taps = p.echoDelay && p.echoAmount ? Math.min(6, p.echoCount || 2) : 0;
+			for (let k = 0; k <= taps; k++) {
+				const g = g0 * Math.pow(p.echoAmount || 0, k) * (cc ? 0.75 : 1), st = start + k * Math.round(p.echoDelay * SR);
+				if (cc) {
+					renderNote(Object.assign({}, out, { gain: g, pan: Math.max(-1, pan0 - 0.4) }), st, dur, midi, vel, instId, base);
+					renderNote(Object.assign({}, out, { gain: g, pan: Math.min(1, pan0 + 0.4) }), st, dur, midi, vel, instId, Object.assign({}, base, { cents: cc }));
+				} else renderNote(Object.assign({}, out, { gain: g }), st, dur, midi, vel, instId, base);
+			}
+			return;
+		}
 		let env = envOf(def, p.env);
-		let freq = midiToFreq(midi);
+		let freq = midiToFreq(midi) * (p.cents ? Math.pow(2, p.cents / 1200) : 1);
 		let gain = (out.gain === undefined ? 1 : out.gain) * vel * (INSTRUMENT_MAP[instId] ? def.gain : 0.5);
 		// 奏法・人間らしさ（04b_04）。どれも無ければ（0 なら）前と同じ音。パートの params に書く：
 		//   humanize（0～1）：音ごとに、シード付き（同じ曲なら同じ音）で 音量 ±1.2dB・高さ ±8セント・出だし ±6ms を揺らす。1 で最大
