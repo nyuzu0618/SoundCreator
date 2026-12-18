@@ -2040,6 +2040,56 @@
 		},
 	], 'mystery');
 
+	// ------------------------------------------------------------ 強弱（dynamics。04c_02）
+	// 音符の強さ（v）を、拍の位置・フレーズ・役割から決めるデータ。作曲部は役割ごとに分岐せず、この表だけを読む。
+	//   level：全体の強さ（役割の base に掛ける）　depth：揺れの深さ（0 で平ら。1 が標準、1.5 まで）　off：拍の頭以外のステップに掛ける
+	//   beat：拍子ごと・拍の頭の強さ　phrase：4小節のまとまりの中の小節の位置ごとの強さ（弱→強→弱）
+	//   roles[役割]：base（基準の強さ）／beat・phrase（その役割で拍・フレーズがどれだけ効くか 0〜1）／accents（頭 head・最高音 peak・和音が変わる位置 change・拍の頭 beat のどれかに当たる音は強いまま）／
+	//     plain（accents に当たらない音に掛ける）／kit（ドラム番号ごとの強さ）／kitOff（拍の頭以外のときの強さ）／ramp（まとまりの最後の小節の後半、終わりに向かって強くなる幅）
+	// 値はすべて 1 以下（1＝その音符の v のまま）。曲データの expression（0〜1）で効きを決める：v × (1 + (係数 − 1) × expression)
+	function makeDyn(o) {
+		o = o || {};
+		return {
+			level: o.level === undefined ? 1 : o.level,
+			depth: o.depth === undefined ? 1 : o.depth,
+			off: o.off === undefined ? 0.9 : o.off,
+			beat: o.beat || { '4/4': [1, 0.84, 0.93, 0.84], '3/4': [1, 0.86, 0.92], '6/8': [1, 0.88] },
+			phrase: o.phrase || [0.9, 0.97, 1, 0.92],
+			roles: {
+				melody: { base: 1, beat: 0.5, phrase: 1, accents: ['head', 'peak', 'change'], plain: 0.93 },
+				counter: { base: 0.92, beat: 0.4, phrase: 0.8, accents: ['change'], plain: 0.95 },
+				chord: { base: 0.9, beat: 0.6, phrase: 0.6 },
+				arp: { base: 0.88, beat: 0.3, phrase: 0.6, accents: ['beat'], plain: 0.9 },
+				pad: { base: 0.85, beat: 0.1, phrase: 0.9 },
+				bass: { base: 1, beat: 0.5, phrase: 0.6 },
+				drums: { base: 1, beat: 0, phrase: 0.4, kit: [1, 1, 0.82, 0.88], kitOff: [1, 1, 0.72, 0.78], ramp: 0.3 },
+				perc: { base: 0.9, beat: 0.3, phrase: 0.4, kit: [1, 0.95, 0.8, 0.85], kitOff: [1, 0.95, 0.72, 0.78] },
+			},
+		};
+	}
+	const DEFAULT_DYNAMICS = makeDyn();
+	// スタイルの性格ごとの強弱
+	const DYN_PRESETS = {
+		normal: DEFAULT_DYNAMICS,
+		calm: makeDyn({ level: 0.82, depth: 0.8 }),
+		calm_flat: makeDyn({ level: 0.8, depth: 0.5 }),
+		strong: makeDyn({ level: 1, depth: 0.8 }),
+		flat_strong: makeDyn({ level: 1, depth: 0.35, phrase: [1, 1, 1, 1], off: 0.95 }),  // 戦闘など：強めで全体に平ら
+		grand: makeDyn({ level: 0.95, depth: 1.3, phrase: [0.7, 0.9, 1, 0.8] }),
+		soft_wide: makeDyn({ level: 0.78, depth: 1.4, phrase: [0.6, 0.88, 1, 0.65] }),
+		whisper: makeDyn({ level: 0.7, depth: 1.5, phrase: [0.55, 0.85, 1, 0.6], off: 0.85 }),  // ホラーの探索など：弱めで大きく揺れる
+		fanfare: makeDyn({ level: 1, depth: 0.6 }),
+	};
+	const DYN_OF = {
+		test_all: 'normal', basic_calm: 'calm', basic_bright: 'normal', basic_intense: 'strong',
+		rpg_title: 'grand', rpg_town: 'normal', rpg_field: 'normal', rpg_dungeon: 'soft_wide', rpg_battle: 'flat_strong', rpg_boss: 'strong', rpg_sad: 'soft_wide',
+		act_stage: 'flat_strong', stg_stage: 'flat_strong', act_boss: 'strong',
+		pzl_normal: 'calm', pzl_think: 'calm_flat', cas_relax: 'calm',
+		hor_explore: 'whisper', hor_chase: 'strong', mys_deduce: 'soft_wide',
+		jg_victory: 'fanfare', jg_levelup: 'fanfare', jg_item: 'fanfare', jg_gameover: 'soft_wide', jg_inn: 'calm', jg_start: 'fanfare', jg_discover: 'fanfare', jg_stinger: 'whisper',
+	};
+	for (const st of STYLES) if (!st.dynamics) st.dynamics = DYN_PRESETS[DYN_OF[st.id] || DYN_OF[st.variantOf] || 'normal'];
+
 	// 役割ごとのミックスの既定値（送り量は spec_detail §11）
 	const ROLE_MIX = {
 		melody: { volume: 0.5, pan: 0, reverbSend: 0.3 },
@@ -2110,11 +2160,18 @@
 		if (def.ritard !== undefined && !(def.ritard && Number(def.ritard.notes) >= 1 && Number(def.ritard.stretch) >= 0)) {
 			errs.push(`${id}：ritard は { notes（1以上）, stretch（0以上） } です`);
 		}
+		if (def.dynamics !== undefined) {
+			const d = def.dynamics, num = (x) => typeof x === 'number' && x >= 0 && x <= 2;
+			if (!(d && typeof d === 'object' && num(d.level) && num(d.depth) && num(d.off) && d.beat && typeof d.beat === 'object' && Array.isArray(d.phrase) && d.phrase.length && d.phrase.every(num) && d.roles && typeof d.roles === 'object')) {
+				errs.push(`${id}：dynamics は { level, depth, off（0〜2）, beat: { 拍子: [強さ…] }, phrase: [強さ…], roles: { 役割: {…} } } です`);
+			}
+			else if (!Object.values(d.beat).every((a) => Array.isArray(a) && a.length && a.every(num))) errs.push(`${id}：dynamics.beat は拍子ごとの強さの配列です`);
+		}
 		if (!def.palettes || !Object.keys(def.palettes).length) errs.push(`${id}：palettes がありません`);
 		return errs;
 	}
 
 	return {
-		PATTERN_LIB, STYLES, ROLE_MIX, ROLES, FORMS, GENRE_NAMES, getStyle, listStyles, listGenres, getPattern, checkStyleDef,
+		PATTERN_LIB, STYLES, ROLE_MIX, ROLES, FORMS, GENRE_NAMES, getStyle, listStyles, listGenres, getPattern, checkStyleDef, makeDyn, DEFAULT_DYNAMICS, DYN_PRESETS,
 	};
 });

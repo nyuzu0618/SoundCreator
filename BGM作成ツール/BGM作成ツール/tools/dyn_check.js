@@ -64,7 +64,7 @@ function hashOf(x) { return crypto.createHash('sha256').update(Buffer.from(x.buf
 // ③ の対象：全スタイル×シード 101（16小節）、効果音のプリセット全部
 function refHashes() {
 	const out = {};
-	for (const st of E.STYLES) { const r = E.render(E.generate({ style: st.id, seed: 101, bars: 16 })); out['song:' + st.id] = hashOf(r.left) + hashOf(r.right); }
+	for (const st of E.STYLES) { const r = E.render(E.generate({ style: st.id, seed: 101, bars: 16, expression: 0 })); out['song:' + st.id] = hashOf(r.left) + hashOf(r.right); }
 	for (const kind of Object.keys(Sfx.KINDS)) { const r = Sfx.render(Sfx.generate(kind, 101)); out['sfx:' + kind] = hashOf(r.left); }
 	return out;
 }

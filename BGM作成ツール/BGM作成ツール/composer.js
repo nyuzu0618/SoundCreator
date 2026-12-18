@@ -518,6 +518,67 @@
 			}
 		}
 		for (const p of partList) p.notes.sort((a, b) => a.s - b.s || a.p - b.p);
+		// 強弱（04c_02）：def.dynamics（無ければ既定）の表だけを読んで、音符の強さ v を拍・フレーズ・役割で変える。パートごとに独立（他のパートの音は見ない）
+		// expression（0〜1。既定 0.5）：v × (1 + (係数 − 1) × expression)。0 なら v に触らない（今までと同じ）
+		const expression = params.expression === undefined || params.expression === null ? 0.5 : clampNum(Number(params.expression) || 0, 0, 1);
+		if (expression > 0) {
+			const dyn = def.dynamics || Styles.DEFAULT_DYNAMICS;
+			const beatArr = dyn.beat[meter] || [1];
+			const phraseArr = dyn.phrase;
+			const depthAll = Math.max(0, Number(dyn.depth) || 0);
+			const mixF = (pat, d) => 1 - Math.min(1, Math.max(0, (d || 0) * depthAll)) * (1 - pat);
+			// 和音が変わるステップ（小節の頭で前の小節の最後の和音と違う／小節の途中で2つ目の和音に変わる）
+			const changeSteps = [];
+			const chordKey = (c) => c.root + ':' + c.tones.join(',');
+			for (let b = 0; b < bars && b < barChords.length; b++) {
+				const cs = barChords[b];
+				const prevC = b > 0 ? barChords[b - 1][barChords[b - 1].length - 1] : null;
+				if (!prevC || chordKey(prevC) !== chordKey(cs[0])) changeSteps.push(b * spb);
+				if (cs.length > 1 && chordKey(cs[0]) !== chordKey(cs[1])) changeSteps.push(b * spb + spb / 2);
+			}
+			// まとまり（イントロは1つ、ループ部分は4小節ごと）の番号
+			const blockOf = (s) => { const b = Math.floor(s / spb); return b < introBars ? -1 : Math.floor((b - introBars) / 4); };
+			for (const p of partList) {
+				const rd = (dyn.roles || {})[p.role] || {};
+				const notes = p.notes;
+				const acc = rd.accents || [];
+				const head = new Set(), peak = new Set(), change = new Set();
+				if (acc.includes('head') || acc.includes('peak')) {
+					const first = {}, top = {};
+					for (const n of notes) {
+						const k = blockOf(n.s);
+						if (!first[k] || n.s < first[k].s) first[k] = n;
+						if (!top[k] || n.p > top[k].p) top[k] = n;
+					}
+					for (const k of Object.keys(first)) { head.add(first[k]); peak.add(top[k]); }
+				}
+				if (acc.includes('change')) {
+					for (const cs of changeSteps) {
+						const n = notes.find((x) => x.s >= cs && x.s < cs + beat);
+						if (n) change.add(n);
+					}
+				}
+				for (const n of notes) {
+					const b = Math.floor(n.s / spb), st = n.s % spb, bi = Math.floor(st / beat), onBeat = st % beat === 0;
+					let m = (rd.base === undefined ? 1 : rd.base) * (dyn.level === undefined ? 1 : dyn.level);
+					m *= mixF(beatArr[bi % beatArr.length] * (onBeat ? 1 : (dyn.off === undefined ? 1 : dyn.off)), rd.beat);
+					m *= mixF(phraseArr[posOf(b) % phraseArr.length], rd.phrase);
+					if (acc.length) {
+						const hit = (acc.includes('head') && head.has(n)) || (acc.includes('peak') && peak.has(n)) || (acc.includes('change') && change.has(n)) || (acc.includes('beat') && onBeat);
+						if (!hit) m *= rd.plain === undefined ? 1 : rd.plain;
+					}
+					if (rd.kit) {
+						const ki = Math.max(0, n.p);
+						const w = (onBeat ? rd.kit : rd.kitOff || rd.kit)[ki];
+						if (w !== undefined) m *= w;
+					}
+					// まとまりの最後の小節の後半：終わりに向かって強くなる（フィル）
+					if (rd.ramp && blockEnd(b) && st >= spb / 2) m *= 1 - rd.ramp * (1 - (st - spb / 2) / (spb / 2));
+					m = clampNum(m, 0.15, 1);
+					n.v = Math.round(clampNum((n.v === undefined ? 1 : n.v) * (1 + (m - 1) * expression), 0, 1) * 1000) / 1000;
+				}
+			}
+		}
 		// だんだん遅く（ジングルのみ）：def.ritard = { notes（メロディの最後の何音から）, stretch（最後でどれだけ伸ばすか。0.5 なら 1.5倍） }
 		// テンポは変えず、その位置から後の音の開始位置と長さを少しずつ伸ばす（全パート同じように）。拍の数もそのぶん増やす
 		let beatsBase = null;
@@ -572,6 +633,7 @@
 			beats: beatsLen,
 			introBars,
 			master: 0.9,
+			expression,
 			reverb: { size: 0.5, damp: 0.5, wet: 0.25 },
 			gen,
 			parts,
@@ -584,7 +646,7 @@
 		return Object.assign({
 			style: g.style, key: g.key, scale: g.scale, seed: g.seed, partSeeds: g.partSeeds, palette: g.palette, bright: !!g.bright,
 			progression: g.progression, optional: g.optional, bpm: song.bpm, meter: song.meter, swing: song.swing,
-			bars: song.bars, beats: g.beatsBase || song.beats, name: song.name,
+			bars: song.bars, beats: g.beatsBase || song.beats, name: song.name, expression: song.expression,
 			introBars: song.kind === 'introLoop' ? song.introBars : undefined,  // イントロ付きのスタイルのときだけ使う
 		}, extra);
 	}
@@ -620,7 +682,7 @@
 			for (const k of keep) if (old[k] !== undefined) p[k] = JSON.parse(JSON.stringify(old[k]));
 			return p;
 		});
-		for (const k of ['name', 'master', 'reverb', 'introBars']) if (song[k] !== undefined) fresh[k] = JSON.parse(JSON.stringify(song[k]));
+		for (const k of ['name', 'master', 'reverb', 'introBars', 'expression']) if (song[k] !== undefined) fresh[k] = JSON.parse(JSON.stringify(song[k]));
 		return { ok: true, song: fresh };
 	}
 

@@ -42,7 +42,7 @@
 	const isKit = (id) => Object.prototype.hasOwnProperty.call(KITS, id);
 	const DEFAULT_SONG = {
 		name: '名前なし', kind: 'loop', bpm: 120, meter: '4/4', swing: 0, bars: 16, beats: null, introBars: 0, master: 0.9,
-		reverb: { size: 0.5, damp: 0.5, wet: 0.25 }, gen: null,
+		reverb: { size: 0.5, damp: 0.5, wet: 0.25 }, expression: 0, gen: null,
 	};
 	const DEFAULT_PART = { volume: 0.5, pan: 0, reverbSend: 0, level: 1 };
 	// 役割ごとのリバーブの送り量の既定値（spec_detail §11）。曲データに reverbSend が無いときに使う
@@ -93,6 +93,7 @@
 		s.beats = s.beats == null || !Number.isFinite(s.beats) ? null : clamp(Math.round(s.beats), 1, MAX_BARS * 4);
 		s.introBars = s.kind === 'introLoop' ? clamp(Math.round(num(s.introBars, 0)), 0, s.bars - 1) : 0;
 		s.master = clamp(num(s.master, d.master), 0, 2);
+		s.expression = clamp(num(s.expression, d.expression), 0, 1);  // 表情の強さ（04c_02）。無い曲は 0＝今までと同じ音
 		const rv = s.reverb && typeof s.reverb === 'object' ? s.reverb : {};
 		s.reverb = { size: clamp(num(rv.size, d.reverb.size), 0, 1), damp: clamp(num(rv.damp, d.reverb.damp), 0, 1), wet: clamp(num(rv.wet, d.reverb.wet), 0, 1) };
 		s.gen = s.gen && typeof s.gen === 'object' ? s.gen : null;
@@ -182,7 +183,8 @@
 			const outL = send > 0 ? partL : left, outR = send > 0 ? partR : right;
 			if (send > 0) { partL.fill(0); partR.fill(0); }
 			const kit = isKit(tr.instrument) ? KITS[tr.instrument] : null;
-			const out = { L: outL, R: outR, gain: tr.volume, pan: tr.pan, rng: noise };  // 楽器へ渡す出力先（パートの音量・左右・ドラムのノイズ）
+			const exprParams = song.expression ? Object.assign({ expression: song.expression }, tr.params) : tr.params;  // パートの params に expression があればそちらが先
+			const out = { L: outL, R: outR, gain: tr.volume, pan: tr.pan, rng: noise, expression: song.expression || 0 };  // 楽器へ渡す出力先（パートの音量・左右・ドラムのノイズ）
 			for (const n of tr.notes) {
 				if (n.s < fromStep || n.s >= toStep) continue;
 				const [ns, nl] = swingNote(song, n.s, n.l);  // 再生と書き出しだけ跳ねる（ピアノロールはそのまま）
@@ -194,7 +196,7 @@
 				else {
 					let dur = Math.max(1, Math.round(nl * ss * 0.92));
 					if (!wrap) dur = Math.max(1, Math.min(dur, N - start));  // 区間の外へ伸びる音は区間の終わりで離す
-					renderNote(out, start, dur, n.p, vel, tr.instrument, tr.params);
+					renderNote(out, start, dur, n.p, vel, tr.instrument, exprParams);
 				}
 			}
 			if (send > 0) {
