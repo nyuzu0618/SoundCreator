@@ -124,6 +124,117 @@
 			params: { harm: [1, 2, 3, 4, 5, 6, 7, 8], amps: [1, 0.5, 0.32, 0.22, 0.15, 0.1, 0.07, 0.05], inharm: 0.0004, decay: 3.5, decayPitch: 0.7, partialDecay: 0.35,
 				velBright: 0.6, noise: 0.4, noiseDecay: 0.006, noiseMul: 4, noiseMax: 6000, noiseRes: 0.3 },
 			range: [28, 100], env: { a: 0.001, d: 0, s: 1, r: 0.18 }, gain: 1.3 },
+		// ---- 生楽器風・鍵盤打楽器（加算合成。部分音の比率 harm と部分音ごとの減衰 decays を表に書く。基本音以外は速く消える）04b_01
+		// 鉄琴：棒の部分音 1:2.756:5.404:8.933。上の部分音ほどとても速く消え、基本音が長く残る。マレットの硬い音
+		{ id: 'glockenspiel', label: '鉄琴・グロッケン', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2.756, 5.404, 8.933], amps: [1, 0.45, 0.22, 0.1], decays: [3.0, 0.7, 0.25, 0.1], decayPitch: 0.3, velBright: 0.6,
+				noise: 0.25, noiseDecay: 0.002, noiseMul: 2, noiseMax: 9000, noiseRes: 0.2 },
+			range: [72, 108], env: { a: 0.001, d: 0, s: 1, r: 0.3 }, gain: 1.1 },
+		// シロフォン：基本音＋3倍前後（共鳴管で 3倍に合わせる）＋少しの 6倍。短く乾いた減衰、木を打つ音
+		{ id: 'xylophone', label: 'シロフォン', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 3.0, 6.1], amps: [1, 0.35, 0.08], decays: [0.6, 0.22, 0.06], decayPitch: 0.5, velBright: 0.6,
+				noise: 0.4, noiseDecay: 0.003, noiseMul: 3, noiseMax: 7000, noiseRes: 0.3 },
+			range: [65, 108], env: { a: 0.001, d: 0, s: 1, r: 0.1 }, gain: 1.2 },
+		// チェレスタ：やわらかい鐘。ほぼ整数の部分音（4倍だけ少し高い）を弱めに。立ち上がりを少しやわらかく、打つ音は小さく
+		{ id: 'celesta', label: 'チェレスタ', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3.01, 4.2], amps: [1, 0.22, 0.07, 0.04], decays: [2.2, 0.6, 0.25, 0.12], decayPitch: 0.4, velBright: 0.5,
+				noise: 0.08, noiseDecay: 0.002, noiseMul: 2, noiseMax: 8000, noiseRes: 0.2 },
+			range: [60, 108], env: { a: 0.003, d: 0, s: 1, r: 0.4 }, gain: 1.0 },
+		// オルゴール：櫛の歯（片持ちの棒）の部分音 1:6.27 と少しの 2倍。高音で短く響く。はじく小さな音
+		{ id: 'musicbox', label: 'オルゴール', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 6.27], amps: [1, 0.12, 0.3], decays: [1.4, 0.35, 0.05], decayPitch: 0.4, velBright: 0.5,
+				noise: 0.12, noiseDecay: 0.0015, noiseMul: 3, noiseMax: 10000, noiseRes: 0.3 },
+			range: [72, 108], env: { a: 0.001, d: 0, s: 1, r: 0.15 }, gain: 1.05 },
+		// 比較用：部分音 1:4:10 のマリンバ（marimba は FM のまま変えない）。基本音が長め、4倍・10倍は速く消える
+		{ id: 'marimba2', label: 'マリンバ（加算）', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 4, 10], amps: [1, 0.3, 0.08], decays: [0.9, 0.18, 0.05], decayPitch: 0.5, velBright: 0.6,
+				noise: 0.3, noiseDecay: 0.003, noiseMul: 2, noiseMax: 5000, noiseRes: 0.3 },
+			range: [45, 96], env: { a: 0.001, d: 0, s: 1, r: 0.1 }, gain: 1.1 },
+		// ---- 生楽器風・リード（加算合成。奇数倍音が中心＋偶数倍音を少し残す。小さなリードのノイズ、遅れてビブラート）04b_02
+		// オーボエ：鼻にかかった細い音。奇数倍音を強く、上の倍音も残す
+		{ id: 'oboe', label: 'オーボエ', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], amps: [1, 0.25, 0.7, 0.2, 0.45, 0.12, 0.25, 0.06, 0.12, 0.04], velBright: 0.6,
+				noise: 0.08, noiseDecay: 0.03, noiseSus: 0.02, noiseMul: 3, noiseMax: 7000, noiseRes: 0.3, noiseVel: 0.5,
+				vibRate: 5.5, vibDepth: 0.003, vibDelay: 0.3 },
+			range: [58, 91], env: { a: 0.03, d: 0.1, s: 0.9, r: 0.08 }, gain: 1.25 },
+		// ファゴット：低い木管。オーボエより倍音が少なくやわらかい
+		{ id: 'bassoon', label: 'ファゴット', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3, 4, 5, 6, 7, 8], amps: [1, 0.3, 0.6, 0.2, 0.3, 0.1, 0.12, 0.05], velBright: 0.5,
+				noise: 0.06, noiseDecay: 0.04, noiseSus: 0.015, noiseMul: 4, noiseMax: 4000, noiseRes: 0.3, noiseVel: 0.5,
+				vibRate: 5, vibDepth: 0.002, vibDelay: 0.4 },
+			range: [34, 75], env: { a: 0.04, d: 0.12, s: 0.9, r: 0.1 }, gain: 1.2 },
+		// サックス：倍音が多く明るい。強さで明るさとノイズが大きく変わる。ビブラートは深め
+		{ id: 'sax', label: 'サックス', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], amps: [1, 0.35, 0.8, 0.3, 0.6, 0.2, 0.4, 0.12, 0.25, 0.08, 0.15, 0.05], velBright: 0.8,
+				noise: 0.12, noiseDecay: 0.03, noiseSus: 0.04, noiseMul: 2.5, noiseMax: 6000, noiseRes: 0.25, noiseVel: 0.7,
+				vibRate: 5, vibDepth: 0.005, vibDelay: 0.25 },
+			range: [49, 81], env: { a: 0.025, d: 0.15, s: 0.85, r: 0.1 }, gain: 1.5 },
+		// ---- 生楽器風・ブラス（FM。比 1:1、変調の深さ＝指数を音量に比例させる depthFollow。立ち上がりのあと少し下がるので出だしが一番明るい）04b_02
+		// ホルン：やわらかく丸い（深さ小さめ）。立ち上がり遅め
+		{ id: 'horn', label: 'ホルン', category: 'acoustic', method: 'fm',
+			params: { ratio: 1, depth: 2.6, depthFollow: true, velBright: 0.6, vibRate: 4.8, vibDepth: 0.002, vibDelay: 0.45 },
+			range: [41, 77], env: { a: 0.06, d: 0.3, s: 0.7, r: 0.15 }, gain: 0.6 },
+		// トロンボーン：ブラスより低く、強く吹くと明るい
+		{ id: 'trombone', label: 'トロンボーン', category: 'acoustic', method: 'fm',
+			params: { ratio: 1, depth: 4, depthFollow: true, velBright: 0.7, vibRate: 5, vibDepth: 0.002, vibDelay: 0.4 },
+			range: [40, 72], env: { a: 0.045, d: 0.25, s: 0.7, r: 0.12 }, gain: 0.55 },
+		// チューバ：低音域専用。深さ小さめで太く、立ち上がり遅め
+		{ id: 'tuba', label: 'チューバ', category: 'acoustic', method: 'fm',
+			params: { ratio: 1, depth: 2.2, depthFollow: true, velBright: 0.6 },
+			range: [28, 58], env: { a: 0.06, d: 0.3, s: 0.75, r: 0.12 }, gain: 0.65 },
+		// ---- 生楽器風・息の楽器（加算合成。息のノイズの量で表情を変える。強く吹くほど息が多い noiseVel）04b_02
+		// オカリナ：ほぼサイン波。息は少なめ、やわらかいビブラート
+		{ id: 'ocarina', label: 'オカリナ', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3], amps: [1, 0.06, 0.03], velBright: 0.3, noise: 0.2, noiseDecay: 0.04, noiseSus: 0.03, noiseMul: 1.5, noiseRes: 0.7, noiseVel: 0.6,
+				vibRate: 4.5, vibDepth: 0.004, vibDelay: 0.35 },
+			range: [60, 89], env: { a: 0.035, d: 0.1, s: 0.9, r: 0.1 }, gain: 0.7 },
+		// リコーダー：倍音が少しあり、出だしに「チッ」という短い息（ビブラートはほぼなし）
+		{ id: 'recorder', label: 'リコーダー', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3, 4], amps: [1, 0.15, 0.12, 0.04], velBright: 0.5, noise: 0.7, noiseDecay: 0.012, noiseSus: 0.04, noiseMul: 3, noiseMax: 8000, noiseRes: 0.4, noiseVel: 0.5,
+				vibRate: 5, vibDepth: 0.0015, vibDelay: 0.5 },
+			range: [65, 93], env: { a: 0.02, d: 0.08, s: 0.9, r: 0.07 }, gain: 0.8 },
+		// パンフルート：息のノイズが多く残る（かすれた音）。立ち上がり遅め
+		{ id: 'panflute', label: 'パンフルート', category: 'acoustic', method: 'additive',
+			params: { harm: [1, 2, 3], amps: [1, 0.1, 0.05], velBright: 0.4, noise: 0.6, noiseDecay: 0.08, noiseSus: 0.2, noiseMul: 1.2, noiseRes: 0.55, noiseVel: 0.8,
+				vibRate: 4.5, vibDepth: 0.003, vibDelay: 0.3 },
+			range: [55, 88], env: { a: 0.06, d: 0.12, s: 0.85, r: 0.15 }, gain: 0.75 },
+		// ---- 生楽器風・低音（04b_03。低音域でも聞こえるよう、上の倍音を残す）
+		// ウッドベース：はじく弦（Karplus-Strong）。暗めだが基本音より上の倍音が残る位置ではじく。減衰は遅め
+		{ id: 'acousticbass', label: 'ウッドベース', category: 'acoustic', method: 'ks',
+			params: { bright: 0.45, decay: 2.2, decayPitch: 0.35, pluck: 0.22, velBright: 0.6 },
+			range: [28, 60], env: { a: 0.002, d: 0, s: 1, r: 0.1 }, gain: 1.15 },
+		// エレキベース：はじく位置を端に寄せて倍音を多く、明るめ。減衰はさらに長い
+		{ id: 'electricbass', label: 'エレキベース', category: 'acoustic', method: 'ks',
+			params: { bright: 0.65, decay: 3.5, decayPitch: 0.35, pluck: 0.1, velBright: 0.5 },
+			range: [28, 64], env: { a: 0.001, d: 0, s: 1, r: 0.08 }, gain: 1.2 },
+		// シンセベース：のこぎり波3本（真ん中を強くして高さをはっきり）＋閉じ気味のローパス。低い音でも遮断を 450Hz より下げない
+		{ id: 'synthbass', label: 'シンセベース', category: 'acoustic', method: 'stack',
+			params: { wave: 'saw', voices: 3, spread: 6, center: 2, spreadLow: 0.5, randPhase: true, lpMul: 6, lpMin: 450, lpMax: 3000, lpPoles: 2, velBright: 0.6 },
+			range: [24, 60], env: { a: 0.003, d: 0.25, s: 0.6, r: 0.06 }, gain: 1.3 },
+		// ---- 生楽器風・独奏の弦（重ねた波形：のこぎり波1〜2本＋弓の細かいノイズ＋遅れてビブラート。strings は変えない）04b_03
+		{ id: 'violin', label: 'バイオリン', category: 'acoustic', method: 'stack',
+			params: { wave: 'saw', voices: 2, spread: 3, spreadLow: 1, randPhase: true, lpMul: 6, lpMin: 2000, lpMax: 8000, lpPoles: 2, velBright: 0.5,
+				noise: 0.1, noiseDecay: 0.06, noiseSus: 0.04, noiseMul: 4, noiseMax: 9000, noiseRes: 0.2, noiseVel: 0.5,
+				vibRate: 5.5, vibDepth: 0.005, vibDelay: 0.25 },
+			range: [55, 100], env: { a: 0.06, d: 0.2, s: 0.9, r: 0.15 }, gain: 1.2 },
+		{ id: 'cello', label: 'チェロ', category: 'acoustic', method: 'stack',
+			params: { wave: 'saw', voices: 2, spread: 3, spreadLow: 1, randPhase: true, lpMul: 5, lpMin: 900, lpMax: 4500, lpPoles: 2, velBright: 0.5,
+				noise: 0.08, noiseDecay: 0.08, noiseSus: 0.03, noiseMul: 6, noiseMax: 5000, noiseRes: 0.2, noiseVel: 0.5,
+				vibRate: 5, vibDepth: 0.004, vibDelay: 0.3 },
+			range: [36, 76], env: { a: 0.08, d: 0.25, s: 0.9, r: 0.2 }, gain: 1.3 },
+		// ---- 生楽器風・撥弦の和楽器ほか（Karplus-Strong の派生。硬さ bright と撥の位置 pluck を変える）04b_03
+		// 箏：やや硬い爪で、弦の中ほど寄りをはじく。余韻は中くらい
+		{ id: 'koto', label: '箏', category: 'acoustic', method: 'ks',
+			params: { bright: 0.7, decay: 1.8, decayPitch: 0.45, pluck: 0.2, velBright: 0.5 },
+			range: [48, 91], env: { a: 0.001, d: 0, s: 1, r: 0.12 }, gain: 1.2 },
+		// 三味線：硬い撥で端（駒の近く）をはじく。明るく短い
+		{ id: 'shamisen', label: '三味線', category: 'acoustic', method: 'ks',
+			params: { bright: 0.9, decay: 0.9, decayPitch: 0.4, pluck: 0.07, velBright: 0.4 },
+			range: [50, 86], env: { a: 0.001, d: 0, s: 1, r: 0.08 }, gain: 1.0 },
+		// バンジョー：とても明るく、端寄りをはじく。減衰が速い
+		{ id: 'banjo', label: 'バンジョー', category: 'acoustic', method: 'ks',
+			params: { bright: 0.95, decay: 0.7, decayPitch: 0.4, pluck: 0.1, velBright: 0.4 },
+			range: [48, 86], env: { a: 0.001, d: 0, s: 1, r: 0.06 }, gain: 1.1 },
 	];
 	const INSTRUMENT_MAP = {};
 	for (const d of INSTRUMENTS) INSTRUMENT_MAP[d.id] = d;
@@ -193,6 +304,13 @@
 			const dry = p.formantDry === undefined ? 1 : p.formantDry;
 			const ci = p.center && n % 2 ? (n - 1) / 2 : -1, cExtra = ci >= 0 ? p.center - 1 : 0;  // 真ん中の本の重み（音の高さがはっきりする）
 			const norm = 1 / (n + cExtra);
+			// 弓のノイズ（あれば）：加算合成の noise と同じ書き方（noise・noiseDecay・noiseSus・noiseMul・noiseMax・noiseRes・noiseVel）。フィルターの後に足す
+			const nVel = brightness(p.noiseVel, vel);
+			const noise = (p.noise || 0) * nVel, nSus = (p.noiseSus || 0) * nVel, nDecay = Math.max(1e-4, p.noiseDecay || 0.01);
+			const nfc = Math.min(p.noiseMax || 8000, freq * (p.noiseMul || 1)), nRes = p.noiseRes || 0;
+			const nSvf = noise ? makeSvf() : null;
+			const nRng = noise ? makeRng(seed ^ 0x5bd1e995) : null;  // 位相の乱数とは別（noise の無い楽器は前と同じ音）
+			let ni = 0;
 			let lp = 0, lp2 = 0, i = 0;
 			return () => {
 				let v = pulse ? oscPulse(ph[0], dts[0], duty) : oscSaw(ph[0], dts[0]);
@@ -210,6 +328,10 @@
 					}
 					y = f;
 				}
+				if (noise) {
+					const nl = nSus + (noise - nSus) * Math.exp(-(ni++ / SR) / nDecay);
+					y += nSvf.step(nRng() * 2 - 1, nfc, nRes).bp * nl;
+				}
 				if (vib) {
 					const t = i++ / SR;
 					const kv = t > vibDelay ? 1 + vibDepth * Math.min(1, (t - vibDelay) * 2) * Math.sin(vib * i) : 1;
@@ -223,7 +345,10 @@
 		// 加算合成：倍音のサイン波（harm＝高さの倍率、amps＝量）を重ねる。強さが弱いほど上の倍音を減らす（velBright）。
 		// inharm：倍音を少し高くずらす（ピアノ風。n 倍 → n×√(1＋inharm×n²)）。
 		// decay：C4 で 1/1000 になる秒数（0 で減衰しない）、decayPitch：高い音ほど速く、partialDecay：上の倍音ほど速く。
+		// harm は整数でなくてよい（鍵盤打楽器の部分音。例 1, 2.756, 5.404）。
+		// decays：部分音ごとの「C4 で 1/1000 になる秒数」の並び（harm と同じ順。あれば decay・partialDecay より優先。decayPitch は使う）。
 		// noise：ノイズ（ハンマー・息）。量 noise、時定数 noiseDecay 秒で noiseSus まで減る。帯域の中心＝高さ×noiseMul（noiseMax まで）、共鳴 noiseRes。
+		// noiseVel：強さ（v）でノイズの量を変える量（velBright と同じ考え方。強いほど息が多い）。
 		// vibRate・vibDepth・vibDelay は FM と同じ。ナイキストに近い倍音は鳴らさない
 		additive(p, freq, vel, seed) {
 			const bright = brightness(p.velBright, vel);
@@ -237,12 +362,16 @@
 				if (freq * r > SR * 0.42) continue;
 				const amp = p.amps[q] * (h > 1 ? Math.pow(bright, (h - 1) * 0.5) : 1);
 				rs.push(r * freq / SR); as.push(amp); sum += p.amps[q];
-				ks.push(t60 ? Math.exp(-6.9078 * (1 + (p.partialDecay || 0) * (h - 1)) / (t60 * SR)) : 1);  // 1サンプルごとにかける倍率（その秒数で 1/1000）
+				if (p.decays) {  // 部分音ごとの減衰（C4 で 1/1000 になる秒数。高さで decayPitch の分だけ変える。0 で減衰しない）
+					const d = p.decays[q] * Math.pow(261.63 / freq, p.decayPitch || 0);
+					ks.push(d ? Math.exp(-6.9078 / (d * SR)) : 1);
+				} else ks.push(t60 ? Math.exp(-6.9078 * (1 + (p.partialDecay || 0) * (h - 1)) / (t60 * SR)) : 1);  // 1サンプルごとにかける倍率（その秒数で 1/1000）
 			}
 			const np = rs.length;
 			for (let q = 0; q < np; q++) as[q] /= sum || 1;
 			const ph = new Float64Array(np);
-			const noise = p.noise || 0, nSus = p.noiseSus || 0, nDecay = Math.max(1e-4, p.noiseDecay || 0.01);
+			const nVel = brightness(p.noiseVel, vel);  // 強く吹くほど息のノイズを多く（noiseVel 0 か無しなら変えない）
+			const noise = (p.noise || 0) * nVel, nSus = (p.noiseSus || 0) * nVel, nDecay = Math.max(1e-4, p.noiseDecay || 0.01);
 			const nfc = Math.min(p.noiseMax || 8000, freq * (p.noiseMul || 1)), nRes = p.noiseRes || 0;
 			const svf = noise ? makeSvf() : null;
 			const rng = noise ? makeRng(seed) : null;
