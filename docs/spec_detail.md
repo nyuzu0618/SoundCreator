@@ -521,3 +521,84 @@ BPM は目安（研究レポートの表）。スタイルIDは `ジャンル_�
 - 本体の `tools/`・`docs/`、`試聴/`、`旧版_バックアップ/`、`tickets/`、`reports/`、`ClaudeRules/`、`.claude/` は入れない。
 - コマンド版は `コマンド版/` から本体の JS を読めるようにパスを直す（または必要な JS をコピーする）。
 - 可能なら `配布/BGM作成ツール.zip` も作る（Windows の `Compress-Archive` など）。
+
+---
+
+## §18 サンプル音源
+
+生楽器の音を、録音したサンプルでも鳴らせるようにする。合成（§9, §10）は残す。
+
+### 決まり
+
+- 曲データの `sound` が `'synth'`（既定）なら今までどおり合成。`'sample'` ならサンプルを使う。**`sound` の無い曲・`'synth'` の曲は、今と1サンプルも変わらない。**
+- パートの `sound` に `'synth'` / `'sample'` を書くと、そのパートだけ曲の設定より優先する。
+- パートの `instrument` は今までどおり合成の楽器ID。サンプルが無い・読み込めない・音域の外のときは、その楽器の合成で鳴らす（止めない）。
+- パートの `sampleId`（省略可）に音源ID を書くと、下の対応表より優先する。チェンバロなど、合成に同じ楽器が無い音はこれで選ぶ。
+- チップ音・シンセ系・効果音・`kit_chip`・`kit_electronic` は合成のまま。音源の `original/` は、`tubular_bells_high` だけを使う。
+- ライセンスは `docs/LICENSE_POLICY.md`。CC BY の音は自動では選ばない。
+
+### 置き場所（本体フォルダーの `音源/`）
+
+| 場所 | 中身 | Git |
+| --- | --- | --- |
+| `manifest.json` `CREDITS.csv` `APPROVALS.csv` `LICENSES/` `README.md` | 設定・入手元・承認・ライセンス原文・説明 | 入れる |
+| `cc0/` `original/`（`ccby/` は今は無い） | 音（OGG） | 入れる（LFS） |
+| `wav/` | 同じ名前の WAV（44.1kHz・16bit）。コマンド版が読む | 入れない |
+| `js/` | 画面用。OGG を base64 にした `<音源ID>.js`。`tools/build_samples.js` で作る | 入れない |
+
+`file://` では `fetch` で音を読めないため、画面は `js/` を `<script>` で読む。使う楽器の分だけ読む。
+
+### 鳴らし方（1音）
+
+1. 音の高さ（`minNote`〜`maxNote`）と強さ（`minVelocity`〜`maxVelocity`。強さ 0〜1 を 1〜127 に直す）でサンプルを選ぶ。
+2. 同じ条件に `take`（別テイク）が複数あれば、音の種（今の `hash(楽器, 高さ, 位置, 強さ)`）で選ぶ。`Math.random` は使わない。
+3. 読む速さ＝ `2 ^ ((鳴らす音 - rootNote + tuneCents / 100) / 12)`。間の値は補間する。
+4. 音量＝楽器の `gainDb` ＋ 音の `gainDb`。強さと表情の効き方は今の `renderNote` の計算をそのまま使う。
+5. `loop` がある音は、`startSample`〜`endSample` をくり返す（44.1kHz で扱うので、サンプル数をそのまま使える）。
+6. 離したあとは `release` 秒で消す。減る音（`kind: 'decay'`）は、サンプルの終わりで終わる。
+7. ステレオの音は、左右を別々に読む。
+8. 音域の外は、上下 3半音までずらして鳴らす。それより外は合成で鳴らす。
+
+ブラウザの OGG と、コマンド版の WAV は、同じ録音でもわずかに違う（OGG は圧縮のため）。長さ・音の並び・音量がそろえばよい。
+
+### 楽器の対応表（合成の楽器ID → 音源ID）
+
+| 合成 | サンプル |
+| --- | --- |
+| `pianolike` `piano2` | `piano` |
+| `marimba` `marimba2` | `marimba` |
+| `vibraphone` / `glockenspiel` / `harp` / `timpani` | 同じ名前 |
+| `tubularbell` | 78 以下 `tubular_bells`、79 以上 `tubular_bells_high` |
+| `guitar` | `guitar_nylon` |
+| `strings` | 52 以下 `cellos`、53〜59 `violas`、60 以上 `violins` |
+| `violin` / `cello` | `violins` / `cellos` |
+| `pizzicato` | 35 以下 `contrabass_pizz`、36〜54 `cellos_pizz`、55 以上 `violins_pizz` |
+| `acousticbass` / `electricbass` | `contrabass_pizz` / `bass` |
+| `brass` | 55 以下 `trombone`、56 以上 `trumpet` |
+| `horn` | 63 以下 `horn`、64 以上 `trumpet`（ホルンは C4〜D5 の録音が無いため） |
+| `trombone` / `tuba` | 同じ名前 |
+| `flute` / `clarinet` / `oboe` / `bassoon` / `ocarina` / `recorder` | 同じ名前 |
+| `sax` | `tenor_sax` |
+| `organ` | `pipe_organ` |
+| `epiano` `synthpad` `choir` `choir2` `organ2` `synthbass` `xylophone` `celesta` `musicbox` `panflute` `koto` `shamisen` `banjo` とチップ系 | 合成のまま |
+
+### 奏法の対応
+
+| `params.artic` | 弦（`strings` `violin` `cello`） | `brass` `horn` |
+| --- | --- | --- |
+| `staccato` | 54 以下 `cellos_spiccato`、55 以上 `violins_spiccato` | 56 以上 `trumpet_short`、55 以下は `trombone` を今の staccato で。`horn` は 63 以下 `horn_short` |
+| `tremolo` | 54 以下 `cellos_tremolo`、55 以上 `violins_tremolo` | 今の tremolo の計算 |
+| `pizz` | `pizzicato` と同じ | 今の計算（staccato） |
+
+録音された奏法を使うときは、今の staccato / tremolo の計算は重ねない。
+
+### ドラムの対応
+
+| 番号 | `kit_standard` | `kit_orchestral` |
+| --- | --- | --- |
+| 0 / 7 / 8 | `drums` の `kick` / `crash` / `ride` | `percussion` の `bass_drum` / `clash_cymbals` / `suspended_cymbal` |
+| 1〜6, 10, 12, 13 | `drums` の同じ番号（`drumNumber`） | 左と同じ |
+| 9 | `percussion` の `clap` | 左と同じ |
+| 11 | `timpani`（今の合成の 11 番と同じ高さ） | 左と同じ |
+
+2 と 3 は `chokeGroup` が同じ。新しい音が鳴ったら前の音を短く消す。

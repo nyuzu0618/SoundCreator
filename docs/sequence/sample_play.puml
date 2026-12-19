@@ -1,0 +1,39 @@
+@startuml sample_play
+' サンプル音源の読み込みと発音。仕様は docs/spec_detail.md §18
+title サンプル音源で再生する流れ
+actor 利用者
+participant App
+participant Samples
+participant Engine
+participant Instruments
+
+利用者 -> App : 音源を「サンプル」にして再生
+App -> Samples : neededFor(song)
+Samples --> App : 使う音源IDの一覧
+App -> Samples : load(ids)
+loop まだ読んでいない音源ID
+  Samples -> Samples : 音源/js/<ID>.js を <script> で読む
+  Samples -> Samples : base64 → OGG → 44.1kHz の波形
+end
+alt 読めない音源がある
+  Samples --> App : 読めなかったID
+  App -> 利用者 : 合成で鳴らすことを知らせる
+end
+App -> Engine : render(song)
+loop 音符ごと
+  Engine -> Instruments : renderNote(...)
+  Instruments -> Samples : resolve / pickSample
+  alt サンプルがある
+    Samples --> Instruments : SampleZone
+    Instruments -> Samples : voice(zone, freq)
+  else 無い・音域の外
+    Instruments -> Instruments : 今までどおり合成
+  end
+end
+Engine --> App : Audio
+App -> 利用者 : 再生
+
+note over App, Samples
+コマンド版は load の代わりに 音源/wav/ の WAV を読む
+end note
+@enduml

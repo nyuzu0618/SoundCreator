@@ -28,6 +28,10 @@ package "画面・コマンド" {
     + checkSong(song) : Result
     + checkWav(path) : Result
     + checkLevels(files) : Result
+    + checkLicense() : Result
+  }
+  class BuildSamples <<tools/build_samples.js>> {
+    + build(ids) : void
   }
 }
 
@@ -72,6 +76,17 @@ package "エンジン（本体フォルダーの JS）" {
     + size / damp / wet
     + process(inL, inR, loop) : {L, R}
   }
+  class Samples <<samples.js>> {
+    + SAMPLE_MAP : 合成の楽器ID → 音源ID（§18）
+    + register(id, data) : void
+    + neededFor(song) : string[]
+    + load(ids) : Promise
+    + isReady(id) : bool
+    + resolve(instId, midi, artic, sampleId) : 音源ID / null
+    + pickSample(id, midi, vel, seed) : SampleZone
+    + voice(zone, freq) : {L, R}
+    + creditsFor(song) : Credit[]
+  }
   class Sfx <<sfx.js>> {
     + PRESETS
     + IMPORTANCE : 重要度ごとの既定値
@@ -95,12 +110,15 @@ package "データ" {
     bars / beats / introBars
     master
     reverb
+    sound : synth / sample
     gen
   }
   class Part {
     id
     role
     instrument
+    sound : 省略で曲と同じ
+    sampleId : 省略で対応表
     params
     volume / pan / reverbSend
     level : 1〜3
@@ -128,6 +146,20 @@ package "データ" {
     method : osc / fm / ks / stack / additive / noise / kit
     params / range / env / gain
   }
+  class SampleInstrument {
+    id / displayName
+    licenseGroup : cc0 / pd / original / ccby
+    kind : sustain / decay / drum
+    articulation
+    gainDb / release / range
+  }
+  class SampleZone {
+    file / rootNote / tuneCents
+    minNote / maxNote
+    minVelocity / maxVelocity
+    take / gainDb
+    loop : startSample / endSample
+  }
   class SfxData {
     name
     seed
@@ -149,6 +181,11 @@ CheckTool --> Engine
 Composer --> Styles : スタイル定義を読む
 Composer ..> Song : 作る
 Engine --> Instruments : 発音
+Instruments --> Samples : sound が sample のとき
+App --> Samples : 読み込み・クレジット
+RenderCli --> Samples : WAV を読む
+CheckTool --> Samples
+BuildSamples ..> Samples : 音源/js/ を作る
 Engine --> Reverb : 響き
 Engine ..> Song : 読む
 Sfx --> Instruments : 金属音などを共用
@@ -157,6 +194,8 @@ Song "1" *-- "1..8" Part
 Part "1" *-- "*" Note
 Styles "1" *-- "*" StyleDef
 Instruments "1" *-- "*" InstrumentDef
+Samples "1" *-- "*" SampleInstrument
+SampleInstrument "1" *-- "*" SampleZone
 Sfx ..> SfxData
 
 @enduml

@@ -19,7 +19,6 @@
       "Read(./**/*.fbx)",
       "Read(./**/*.wav)",
       "Read(./**/*.mp3)",
-      "Read(./ClaudeRules/**)",
       "Read(./_削除予定/**)",
       "Read(./旧版_バックアップ/**)"
     ]
