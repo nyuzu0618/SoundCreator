@@ -262,6 +262,23 @@
 			params: { bright: 0.95, decay: 0.7, decayPitch: 0.4, pluck: 0.1, velBright: 0.4 },
 			range: [48, 86], env: { a: 0.001, d: 0, s: 1, r: 0.06 }, gain: 1.1 },
 	];
+	// 楽器ごとの強弱カーブ dyn（04c_01）：{ vol, bright, atk, noise }（renderNote の説明を参照）。方式ごとの値に、楽器ごとの上書きを重ねる。
+	// 値を書かない楽器の dyn は、すべて 0（今と同じ音）。expression が 0 なら、どの楽器も dyn は効かない
+	const DYN_BY_METHOD = {
+		osc: { vol: 0.3, bright: 0, atk: 0, noise: 0 },          // チップの波形：音量の曲線だけ（音色の変わる場所がない）
+		fm: { vol: 0.35, bright: 0.6, atk: 0.3, noise: 0 },       // 変調の深さが強さで変わる
+		ks: { vol: 0.3, bright: 0.5, atk: 0, noise: 0 },          // ピックの強さ（高域の量）
+		stack: { vol: 0.35, bright: 0.6, atk: 0.5, noise: 0.6 },  // フィルターの開き・弓のノイズ
+		additive: { vol: 0.35, bright: 0.6, atk: 0.3, noise: 0.6 },  // 倍音の量・息やハンマーのノイズ
+	};
+	const DYN_OVERRIDE = {
+		organ: { vol: 0.1, bright: 0.3, atk: 0, noise: 0.3 }, organ2: { vol: 0.1, bright: 0.3, atk: 0, noise: 0.3 },  // オルガンは強弱が付きにくい
+		pad: { vol: 0.25, bright: 0.4, atk: 0.4, noise: 0 }, synthpad: { vol: 0.25, bright: 0.4, atk: 0.6, noise: 0 },
+		choir: { vol: 0.25, bright: 0.4, atk: 0.6, noise: 0 }, choir2: { vol: 0.25, bright: 0.4, atk: 0.6, noise: 0.3 },
+		brass: { vol: 0.4, bright: 0.7, atk: 0.6, noise: 0 }, horn: { vol: 0.4, bright: 0.7, atk: 0.6, noise: 0.4 },
+		timpani: { vol: 0.3, bright: 0.6, atk: 0, noise: 0.8 }, pianolike: { vol: 0.35, bright: 0.7, atk: 0, noise: 0.8 }, piano2: { vol: 0.35, bright: 0.7, atk: 0, noise: 0.8 },
+	};
+	for (const d of INSTRUMENTS) d.dyn = Object.assign({ vol: 0, bright: 0, atk: 0, noise: 0 }, DYN_BY_METHOD[d.method], DYN_OVERRIDE[d.id]);
 	const INSTRUMENT_MAP = {};
 	for (const d of INSTRUMENTS) INSTRUMENT_MAP[d.id] = d;
 	function getInstrument(id) { return INSTRUMENT_MAP[id] || null; }
@@ -401,7 +418,7 @@
 				chRate = new Float64Array(n); chPh = new Float64Array(n);
 				for (let k = 0; k < n; k++) { chRate[k] = 2 * Math.PI * Math.min(0.95, base * (1 + cr())) / SR; chPh[k] = 2 * Math.PI * cr(); }
 			}
-			const fc = Math.max(p.lpMin || 0, Math.min(p.lpMax, freq * p.lpMul * brightness(p.velBright, vel)));
+			const fc = Math.max((p.lpMin || 0) * brightness(p.lpMinVel, vel), Math.min(p.lpMax, freq * p.lpMul * brightness(p.velBright, vel)));  // lpMinVel：弱い音ほど下限（lpMin）も下げる量（強弱カーブ用。無ければ前と同じ）
 			const lpK = 1 - Math.exp(-2 * Math.PI * fc / SR);
 			const poles = p.lpPoles || 1;
 			const pulse = p.wave === 'pulse', duty = p.duty || 0.5;
@@ -630,18 +647,30 @@
 		let artic = params ? params.artic : undefined;
 		let p;
 		if (artic === 'pizz' && def.style && def.style.pizz) {
-			def = INSTRUMENT_MAP[def.style.pizz];  // はじく楽器に替える（パートの params は人間らしさだけ引き継ぐ）
-			p = Object.assign({}, def.params, { human: params.human });
+			def = INSTRUMENT_MAP[def.style.pizz];  // はじく楽器に替える（パートの params は人間らしさと表情だけ引き継ぐ）
+			p = Object.assign({}, def.params, { human: params.human, expression: params.expression, velEnd: params.velEnd, accent: params.accent, swell: params.swell });
 			artic = undefined;
 		} else {
 			p = params ? Object.assign({}, def.params, params) : def.params;
 			if (artic === 'pizz') artic = 'staccato';
 		}
+		// 楽器ごとの強弱カーブ（04c_01）。expression（0～1。パートの params。既定 0＝今と同じ音）が大きいほど def.dyn が効く：
+		//   bright：強さで明るさ（velBright）を変える量を足す　noise：強さでノイズ量（noiseVel）を足す　atk：弱いほど立ち上がりをゆっくりに（velAttack）
+		//   vol：音量の曲線をなだらかにする（音量＝強さ^(1-vol×expression)。弱い音が聞こえなくならない）
+		const ex = Math.max(0, Math.min(1, p.expression || 0)), dy = ex && def.dyn;
+		let velPow = 1;
+		if (dy) {
+			p = Object.assign({}, p);
+			if (dy.bright) { p.velBright = Math.min(1, (p.velBright || 0) + ex * dy.bright); p.lpMinVel = ex * dy.bright; }
+			if (dy.noise) p.noiseVel = Math.min(1, (p.noiseVel || 0) + ex * dy.noise);
+			if (dy.atk) p.velAttack = Math.min(1, (p.velAttack || 0) + ex * dy.atk);
+			velPow = 1 - dy.vol * ex;
+		}
 		let env = envOf(def, p.env);
 		let freq = midiToFreq(midi);
 		const method = METHODS[def.method] || METHODS.osc;
 		const seed = hash(def.id, midi, start, vel);  // ノイズのシード：同じ曲なら同じ音
-		let gain = (out.gain === undefined ? 1 : out.gain) * vel * (known ? def.gain : 0.5);
+		let gain = (out.gain === undefined ? 1 : out.gain) * (velPow === 1 ? vel : Math.pow(vel, velPow)) * (known ? def.gain : 0.5);
 		const st = def.style;
 		let shape = null;  // renderEnv の追加の形（無ければ前と同じ計算）
 		const h = Math.max(0, Math.min(1, +p.human || 0));
@@ -657,6 +686,7 @@
 			if (st.velAttack && vel < 1) env = Object.assign({}, env, { a: env.a * (1 + st.velAttack * (1 - vel)) });
 			if (st.cut && CUT_K[st.cut]) shape = { cut: CUT_K[st.cut] };
 		}
+		if (p.velAttack) env = Object.assign({}, env, { a: env.a * (1 + 3 * p.velAttack * (1 - vel)) });  // 強弱カーブの atk（04c_01）。style.velAttack に重ねる
 		if (artic === 'staccato') {
 			dur = Math.min(dur, Math.max(Math.round(STACCATO.min * SR), Math.round(dur * STACCATO.ratio)));
 			env = Object.assign({}, env, { r: Math.min(env.r, STACCATO.r) });
@@ -665,13 +695,15 @@
 			const rate = trem ? trem.rate : (p.bowRate || TREMOLO.rate);
 			shape = Object.assign({}, shape, { trem: 2 * Math.PI * rate / SR, tremDepth: p.bowDepth === undefined ? TREMOLO.depth : p.bowDepth });
 		}
+		// 途中の強さの変化（04c_03）は音ごとに状態を持つので、描くたびに作る
+		const shaped = () => { const change = noteShape(p, vel, dur, velPow); return change ? Object.assign({}, shape, { change }) : shape; };
 		const voice = method(p, freq, vel, seed, start);  // start は加算合成のロータリー風の揺らぎだけが使う（04b_05）
-		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0, shape);
+		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0, shaped());
 		// 疑似コーラス（04b_06）：dualCents セントずらした同じ音を、別のチャンネルのように量 dualMix で重ねる（既定 0.5）
 		const dual = +p.dualCents || 0, dualMix = p.dualMix === undefined ? 0.5 : +p.dualMix;
 		if (dual && dualMix > 0) {
 			const f2 = freq * Math.pow(2, dual / 1200);
-			renderEnv(out.L, out.R, start, dur, method(p, f2, vel, seed ^ 0x2545f491, start), env, gain * dualMix, out.pan || 0, shape);
+			renderEnv(out.L, out.R, start, dur, method(p, f2, vel, seed ^ 0x2545f491, start), env, gain * dualMix, out.pan || 0, shaped());
 		}
 		// 疑似エコー（04b_06）：echo（0～0.9）倍ずつ小さくした同じ音を echoDelay 秒（既定 0.15）おきに echoRepeat 回（既定 2）。重ねた音（dual）は繰り返さない
 		const echo = Math.min(0.9, +p.echo || 0);
@@ -680,13 +712,36 @@
 			let g = gain;
 			for (let k = 1; k <= reps; k++) {
 				g *= echo;
-				renderEnv(out.L, out.R, start + k * dS, dur, method(p, freq, vel, seed, start + k * dS), env, g, out.pan || 0, shape);
+				renderEnv(out.L, out.R, start + k * dS, dur, method(p, freq, vel, seed, start + k * dS), env, g, out.pan || 0, shaped());
 			}
 		}
 	}
 
+	// 音の途中の強さの変化（04c_03）。どれも無ければ null（前と同じ音）。パートの params（または曲の強弱の変化から）：
+	//   velEnd（0～1）：音の終わりの強さ。のばす音の途中で、音量と明るさが vel から velEnd へ滑らかに変わる（クレッシェンド・デクレッシェンド）
+	//   accent（0～1）：頭だけ強く、すぐ（約 0.08 秒で）落ち着く　swell（秒）：弱く入って、その秒数かけて本来の強さへ膨らむ
+	// 明るさは、強さに応じて動く 1 次のローパス（強さ 1 でほぼそのまま、弱いほど高域を減らす）
+	function noteShape(p, vel, dur, velPow) {
+		const hasEnd = p.velEnd !== undefined && p.velEnd !== null && Math.abs(p.velEnd - vel) > 1e-6;
+		const acc = Math.max(0, Math.min(1, p.accent || 0)), swl = Math.max(0, p.swell || 0);
+		if (!hasEnd && !acc && !swl) return null;
+		const v1 = hasEnd ? Math.max(0, Math.min(1, p.velEnd)) : vel;
+		const g1 = hasEnd ? Math.pow(Math.max(v1, 0.02) / Math.max(vel, 0.02), velPow) : 1;
+		let y = 0;
+		return (i, t, x) => {
+			const u = dur > 0 ? Math.min(1, i / dur) : 1;
+			let m = 1 + (g1 - 1) * u, s = vel + (v1 - vel) * u;
+			if (acc) { const a = Math.exp(-t / 0.08); m *= 1 + acc * a; s = Math.min(1, s * (1 + 0.5 * acc * a)); }
+			if (swl) { const w = Math.min(1, t / swl), sw = 0.25 + 0.75 * w * w * (3 - 2 * w); m *= sw; s *= sw; }
+			const fc = 1500 + 14000 * Math.pow(Math.max(0, Math.min(1, s)), 1.5);
+			y += (1 - Math.exp(-2 * Math.PI * fc / SR)) * (x - y);
+			return y * m;
+		};
+	}
+
 	// 声 voice にエンベロープをかけて足す（前の renderTone と同じ計算）。
-	// shape（省略できる）：cut＝離したあとの減り方の急さ（0 でまっすぐ）、trem・tremDepth＝弓のトレモロ（1サンプルあたりの角度・落ち込み）
+	// shape（省略できる）：cut＝離したあとの減り方の急さ（0 でまっすぐ）、trem・tremDepth＝弓のトレモロ（1サンプルあたりの角度・落ち込み）、
+	// change＝途中の強さの変化（noteShape が作る関数）
 	function renderEnv(outL, outR, start, durSamples, voice, env, gain, pan, shape) {
 		const L = outL.length;
 		const rel = Math.max(1, Math.round(env.r * SR));
@@ -700,12 +755,13 @@
 		const ck = shape && shape.cut ? shape.cut : 0, cEnd = Math.exp(-ck);
 		const relAt = ck ? (x) => (Math.exp(-ck * x) - cEnd) / (1 - cEnd) : (x) => 1 - x;
 		const trem = shape && shape.trem ? shape.trem : 0, tDepth = trem ? shape.tremDepth : 0;
+		const change = shape && shape.change ? shape.change : null;
 		for (let i = 0; i < total; i++) {
 			const t = i / SR;
 			let e = i < durSamples ? envAt(t) : eOff * relAt((i - durSamples) / rel);
 			if (e < 1e-5 && t > a) break;
 			if (trem) { const c = 0.5 - 0.5 * Math.cos(trem * i); e *= 1 - tDepth * c * c; }  // 弓を返すところで細く落ち込む（出だしは落ち込みの外から始まる）
-			const v = voice(t, e);
+			const v = change ? change(i, t, voice(t, e)) : voice(t, e);
 			const idx = (start + i) % L;
 			outL[idx] += v * e * gl;
 			outR[idx] += v * e * gr;
@@ -852,12 +908,21 @@
 
 	// ドラムを1音鳴らす（ドラムの入口）。out は { L, R, gain（パートの音量）, pan, rng（あれば kit_chip の 1～3 のノイズに使う） }。
 	// kitId＝kit_xxx、index＝キット内の番号、vel＝強さ 0～1。曲の最後からはみ出した分は頭に回り込む
+	const DRUM_DYN = { vol: 0.3, noise: 0.5, pitch: 0.6 };  // ドラムの強弱カーブ（全キット共通）
 	function renderDrum(out, start, kitId, index, vel) {
 		const kit = DRUM_KITS[kitId] || DRUM_KITS.kit_chip;
 		if (!(index >= 0 && index < kit.length)) return;
-		const gain = (out.gain === undefined ? 1 : out.gain) * (vel === undefined ? 1 : vel);
+		// 強弱カーブ（04c_01）：out.expression（0～1。既定 0＝今と同じ）が大きいほど、弱い打撃はノイズが減り、音の高さの下がり幅が小さく、音量の曲線がなだらかになる
+		const ex = Math.max(0, Math.min(1, out.expression || 0)), v0 = vel === undefined ? 1 : vel;
+		const gain = (out.gain === undefined ? 1 : out.gain) * (ex ? Math.pow(v0, 1 - DRUM_DYN.vol * ex) : v0);
 		const pan = out.pan || 0;
-		const spec = kit[index];
+		let spec = kit[index];
+		if (ex && spec) {
+			const nf = 1 - ex * DRUM_DYN.noise * (1 - v0), pf = 1 - ex * DRUM_DYN.pitch * (1 - v0);
+			spec = Object.assign({}, spec);
+			if (spec.noise) spec.noise = Object.assign({}, spec.noise, { amp: spec.noise.amp * nf });
+			if (spec.tones) spec.tones = spec.tones.map((t) => (t.from ? Object.assign({}, t, { from: 1 + (t.from - 1) * pf }) : t));
+		}
 		if (!spec) { renderChipDrum(out.L, out.R, start, index, gain, pan, out.rng || makeRng(hash(kitId, index, start))); return; }
 		const buf = drumVoice(spec, makeRng(hash(kitId, index, start, vel)));
 		const L = out.L.length;
@@ -1019,7 +1084,7 @@
 	return {
 		SR, makeRng, pick, hash,
 		INSTRUMENTS, getInstrument, WAVES, WAVE_GAIN, ENVS, DRUM_NAMES,
-		midiToFreq, oscPulse, oscSaw, renderNote, renderDrum, KIT_NAMES, KIT_IDS: Object.keys(DRUM_KITS), kitNames, Reverb,
+		midiToFreq, oscPulse, oscSaw, renderNote, renderDrum, KIT_NAMES, KIT_IDS: Object.keys(DRUM_KITS), DRUM_DYN, kitNames, Reverb,
 		makeSvf, METAL_FREQS, makeMetal, metallic,
 	};
 });

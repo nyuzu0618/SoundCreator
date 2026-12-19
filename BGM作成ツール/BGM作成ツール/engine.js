@@ -42,7 +42,7 @@
 	const isKit = (id) => Object.prototype.hasOwnProperty.call(KITS, id);
 	const DEFAULT_SONG = {
 		name: '名前なし', kind: 'loop', bpm: 120, meter: '4/4', swing: 0, bars: 16, beats: null, introBars: 0, master: 0.9,
-		reverb: { size: 0.5, damp: 0.5, wet: 0.25 }, gen: null,
+		reverb: { size: 0.5, damp: 0.5, wet: 0.25 }, expression: 0, cresc: [], gen: null,
 	};
 	const DEFAULT_PART = { volume: 0.5, pan: 0, reverbSend: 0, level: 1 };
 	// 役割ごとのリバーブの送り量の既定値（spec_detail §11）。曲データに reverbSend が無いときに使う
@@ -93,8 +93,14 @@
 		s.beats = s.beats == null || !Number.isFinite(s.beats) ? null : clamp(Math.round(s.beats), 1, MAX_BARS * 4);
 		s.introBars = s.kind === 'introLoop' ? clamp(Math.round(num(s.introBars, 0)), 0, s.bars - 1) : 0;
 		s.master = clamp(num(s.master, d.master), 0, 2);
+		s.expression = clamp(num(s.expression, d.expression), 0, 1);  // 表情の強さ（04c_02）。無い曲は 0＝今までと同じ音
 		const rv = s.reverb && typeof s.reverb === 'object' ? s.reverb : {};
 		s.reverb = { size: clamp(num(rv.size, d.reverb.size), 0, 1), damp: clamp(num(rv.damp, d.reverb.damp), 0, 1), wet: clamp(num(rv.wet, d.reverb.wet), 0, 1) };
+		// 強さの変化（04c_03）：[{ from, to（小節。from〜to の間）, a, b（from での倍率 → to での倍率。範囲の外は 1）, parts（id か役割の配列。無ければ全パート）}]
+		s.cresc = (Array.isArray(s.cresc) ? s.cresc : []).filter((c) => c && Number.isFinite(c.from) && Number.isFinite(c.to) && c.to > c.from).map((c) => ({
+			from: Math.max(0, c.from), to: c.to, a: clamp(num(c.a, 1), 0, 2), b: clamp(num(c.b, 1), 0, 2),
+			parts: Array.isArray(c.parts) && c.parts.length ? c.parts.filter((x) => typeof x === 'string') : null,
+		}));
 		s.gen = s.gen && typeof s.gen === 'object' ? s.gen : null;
 		const total = totalSteps(s);
 		s.parts = (Array.isArray(s.parts) ? s.parts : []).filter((p) => p && typeof p === 'object').map((p, i) => {
@@ -161,6 +167,25 @@
 	const FADE_SEC = 0.01;       // ジングルの最後・イントロの境目で音量を 0 にする長さ
 	const HURRY_RATE = { def: 1.25, min: 1.1, max: 1.5 };
 
+	// 強さの変化の倍率（04c_03）：パート tr のステップ step での倍率。cresc が無ければ 1
+	function crescFactor(song, tr, step) {
+		let f = 1;
+		const spb = stepsPerBar(song);
+		for (const c of song.cresc) {
+			if (c.parts && !c.parts.includes(tr.id) && !c.parts.includes(tr.role)) continue;
+			const x = step / spb;
+			if (x >= c.from && x <= c.to) f *= c.a + (c.b - c.a) * (x - c.from) / (c.to - c.from);
+		}
+		return f;
+	}
+	// 強さの変化があるとき、全体を mix 後に線形に縮めてから丸める（強さの上限で個々の音を潰さない）。m は master。変化が無ければそのまま m
+	function limitedMaster(song, m, ...secs) {
+		if (!song.cresc.length) return m;
+		let raw = 0;
+		for (const a of secs) for (let i = 0; i < a.left.length; i++) raw = Math.max(raw, Math.abs(a.left[i]), Math.abs(a.right[i]));
+		return raw * m > 1 ? 1 / raw : m;
+	}
+
 	// ステップ fromStep～toStep の音符を描き、乾いた音と響きを足した音（丸める前）を返す。
 	// wrap が真なら長さぴったりの輪として描く（余韻と響きを頭に回り込ませる）。
 	// 偽なら tail サンプルだけ後ろに余白を取り、回り込ませない（音は区間の終わりで切る）。
@@ -182,19 +207,29 @@
 			const outL = send > 0 ? partL : left, outR = send > 0 ? partR : right;
 			if (send > 0) { partL.fill(0); partR.fill(0); }
 			const kit = isKit(tr.instrument) ? KITS[tr.instrument] : null;
-			const out = { L: outL, R: outR, gain: tr.volume, pan: tr.pan, rng: noise };  // 楽器へ渡す出力先（パートの音量・左右・ドラムのノイズ）
+			const exprParams = song.expression ? Object.assign({ expression: song.expression }, tr.params) : tr.params;  // パートの params に expression があればそちらが先
+			const out = { L: outL, R: outR, gain: tr.volume, pan: tr.pan, rng: noise, expression: song.expression || 0 };  // 楽器へ渡す出力先（パートの音量・左右・ドラムのノイズ）
 			for (const n of tr.notes) {
 				if (n.s < fromStep || n.s >= toStep) continue;
 				const [ns, nl] = swingNote(song, n.s, n.l);  // 再生と書き出しだけ跳ねる（ピアノロールはそのまま）
 				const start = Math.round(ns * ss) - off;
-				const vel = n.v === undefined ? 1 : n.v;
+				let vel = n.v === undefined ? 1 : n.v;
+				let nparams = exprParams;
+				if (song.cresc.length) {
+					const f0 = crescFactor(song, tr, n.s);
+					if (!kit && nl * ss >= 0.3 * SR) {
+						const v1 = Math.max(0, Math.min(1, vel * crescFactor(song, tr, n.s + n.l)));
+						if (Math.abs(v1 - vel * f0) > 1e-6) nparams = Object.assign({}, exprParams, { velEnd: v1 });
+					}
+					vel = Math.max(0, Math.min(1, vel * f0));
+				}
 				if (kit) {
 					if (n.p >= 0 && n.p < kit.length) renderDrum(out, start, tr.instrument, n.p, vel);
 				}
 				else {
 					let dur = Math.max(1, Math.round(nl * ss * 0.92));
 					if (!wrap) dur = Math.max(1, Math.min(dur, N - start));  // 区間の外へ伸びる音は区間の終わりで離す
-					renderNote(out, start, dur, n.p, vel, tr.instrument, tr.params);
+					renderNote(out, start, dur, n.p, vel, tr.instrument, nparams);
 				}
 			}
 			if (send > 0) {
@@ -253,7 +288,7 @@
 
 		if (song.kind === 'jingle') {
 			const a = mixSection(song, playing, 0, total, false, Math.round(JINGLE_TAIL_SEC * SR));
-			const peak = saturate(a, m);
+			const peak = saturate(a, limitedMaster(song, m, a));
 			// 余韻と響きが消えたところで切る（曲の長さより短くはしない）
 			let end = L;
 			for (let i = a.left.length - 1; i >= L; i--) {
@@ -272,7 +307,8 @@
 			const iN = ia.left.length - SR;
 			const intro = { left: ia.left.slice(0, iN), right: ia.right.slice(0, iN) };
 			const loop = mixSection(song, playing, introSteps, total, true, 0);
-			const peak = Math.max(saturate(intro, m), saturate(loop, m));
+			const mm = limitedMaster(song, m, intro, loop);
+			const peak = Math.max(saturate(intro, mm), saturate(loop, mm));
 			fadeOut(intro, fade);
 			const k = peak > 0 ? TARGET_PEAK / peak : 1;
 			scale(intro, k); scale(loop, k);
@@ -284,7 +320,7 @@
 
 		// ループ曲（イントロが 0 小節のイントロ付きループも、イントロが空のループとして扱う）
 		const a = mixSection(song, playing, 0, total, true, 0);
-		const peak = saturate(a, m);
+		const peak = saturate(a, limitedMaster(song, m, a));
 		const k = peak > 0 ? TARGET_PEAK / peak : 1;
 		scale(a, k);
 		const r = { left: a.left, right: a.right, sampleRate: SR, peak: peak * k };
