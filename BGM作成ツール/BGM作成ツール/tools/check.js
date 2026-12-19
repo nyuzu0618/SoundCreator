@@ -17,9 +17,11 @@
  *   node tools/check.js dyn                                    … 強弱カーブ（tools/dyn_check.js）：全楽器・ドラムが弱→強で単調か・expression 0 で前と同じか
  *   node tools/check.js expr                                   … 作曲の強弱（tools/expr_check.js）：expression 0 で前と同じ・同じシードで一致・regeneratePart で他のパートが変わらない
  *   node tools/check.js change                                 … 強さの変化（tools/change_check.js）：のばす音の途中変化・accent・swell・曲の cresc・最大音量
+ *   node tools/check.js move                                   … 音程の動き（tools/move_check.js）：ビブラートの深さ・しゃくり・ポルタメント・ベンド・漂い
  *   node tools/check.js pitch <楽器ID|all>                      … A4（440Hz）を鳴らして音の高さが ±5セント以内か
  *   node tools/check.js inst <楽器ID|acoustic|all>             … 楽器の試聴（tools/instrument_demo.js）：NaN なし・割れない・最後が無音へ＋音の高さ
- *   node tools/check.js all                                    … 下の TARGETS をまとめて調べる
+ *   node tools/check.js all                                    … 下の TARGETS をまとめて調べる（all 2/8 のように書くと、8つに分けた2番目だけ。分けて同時に実行すると速い）
+ *   node tools/check.js noise                                  … ノイズの層（tools/noise_check.js）：強いほど増える・最大音量を押し上げすぎない・expression 0 で前と同じ
  * 基準を外れたものがあれば終了コード 1。
  */
 'use strict';
@@ -47,11 +49,13 @@ const PITCH_SKIP = { pad: 'のこぎり波2本（1倍と 1.006倍）の重ね。
 const TARGETS = [
 	// 02_08：基本スタイル3つ × シード 101～103（前の雰囲気 calm / bright / intense を移したもの）
 	...['basic_calm', 'basic_bright', 'basic_intense'].flatMap((id) => [101, 102, 103].map((seed) => ({ type: 'style', id, seed }))),
-	{ type: 'dyn' },  // 04c_01：強弱カーブ（弱→強で単調・弱い音が小さすぎない・expression 0 で前と同じ）
+	{ type: 'dyn', part: 'curve' }, { type: 'dyn', part: 'ref' },  // 04c_01：強弱カーブ（弱→強で単調・弱い音が小さすぎない・expression 0 で前と同じ）
 	{ type: 'expr' },  // 04c_02：作曲の強弱（expression 0 で前と同じ・同じシードで一致・パート作り直しで他が変わらない）
 	{ type: 'change' },  // 04c_03：強さの変化（クレッシェンド・アクセント・スウェル・cresc）
+	{ type: 'noise' },  // 04c_04：ノイズの層（息・弓・ハンマー・クリック）
+	{ type: 'move' },  // 04c_05：ビブラートと音程の動き
 	{ type: 'ref' },  // 04_01：楽器の仕組みを変えても basic_* の音が変わらない
-	{ type: 'inst', ids: 'acoustic' },  // 04_02～：生楽器風の試聴と音の高さ
+	...InstDemo.idsOf('acoustic').map((ids) => ({ type: 'inst', ids })),  // 04_02～：生楽器風の試聴と音の高さ
 	{ type: 'pitch', ids: 'chip' },     // 04_02：チップ系の音の高さ
 	{ type: 'test', file: './test_chords.js' },  // 02_03：音階と和音進行
 	// 02_04：拍子とスウィング（sec＝ループの長さの秒数。BPM120・8小節）
@@ -683,11 +687,14 @@ function main(argv) {
 	if (cmd === 'dyn') return require('./dyn_check.js').checkDyn();
 	if (cmd === 'expr') return require('./expr_check.js').checkExpr();
 	if (cmd === 'change') return require('./change_check.js').checkChange();
+	if (cmd === 'noise') return require('./noise_check.js').checkNoise();
+	if (cmd === 'move') return require('./move_check.js').checkMove();
 	if (cmd === 'pitch') return InstDemo.idsOf(args[0]).reduce((ok, id) => checkPitch(id) && ok, true);
 	if (cmd === 'inst') return InstDemo.idsOf(args[0]).reduce((ok, id) => checkInstrument(id) && ok, true);
 	if (cmd === 'all') {
 		let ok = true;
-		for (const t of TARGETS) {
+		const part = /^(\d+)\/(\d+)$/.exec(args[0] || '');  // 分けて実行：i/n なら、n 個おきに i 番目のものだけ
+		for (const t of part ? TARGETS.filter((x, k) => k % Number(part[2]) === Number(part[1]) - 1) : TARGETS) {
 			if (t.type === 'style') ok = checkSong(`${t.id} シード${t.seed}`, songFromStyle(t.id, t.seed)) && ok;
 			else if (t.type === 'song') {
 				const song = JSON.parse(fs.readFileSync(t.file, 'utf8'));
@@ -717,9 +724,11 @@ function main(argv) {
 			else if (t.type === 'sfxLegacy') for (const se of Sfx.PRESETS) ok = checkSfx(se.file + '（古い形）', se) && ok;
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
 			else if (t.type === 'ref') ok = checkRef() && ok;
-			else if (t.type === 'dyn') ok = require('./dyn_check.js').checkDyn() && ok;
+			else if (t.type === 'dyn') ok = require('./dyn_check.js').checkDyn(t.part) && ok;
 			else if (t.type === 'expr') ok = require('./expr_check.js').checkExpr() && ok;
 			else if (t.type === 'change') ok = require('./change_check.js').checkChange() && ok;
+			else if (t.type === 'noise') ok = require('./noise_check.js').checkNoise() && ok;
+			else if (t.type === 'move') ok = require('./move_check.js').checkMove() && ok;
 			else if (t.type === 'pitch') for (const id of InstDemo.idsOf(t.ids)) ok = checkPitch(id) && ok;
 			else if (t.type === 'inst') for (const id of InstDemo.idsOf(t.ids)) ok = checkInstrument(id) && ok;
 			else if (t.type === 'test') ok = require(t.file).run() && ok;

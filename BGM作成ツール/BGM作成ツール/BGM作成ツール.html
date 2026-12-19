@@ -152,6 +152,7 @@
 			<label class="row" id="swingRow"><span>跳ねる量</span><span><input type="range" id="swing" min="0" max="0.5" step="0.01" style="width:110px"> <span id="swingV"></span></span></label>
 			<label class="row" id="barsRow"><span>長さ</span><select id="bars"></select></label>
 			<label class="row" id="beatsRow"><span>長さ（拍）</span><input type="number" id="beats" min="1" max="256" step="1"></label>
+			<label class="row" title="0 で平ら（強さによる音色の変化・息や弓のノイズ・ビブラートの変化なし）、1 でいちばん大きく変わる"><span>表情の強さ</span><span><input type="range" id="expression" min="0" max="1" step="0.05" style="width:110px"> <span id="expressionV"></span></span></label>
 			<label class="row"><span>リバーブの大きさ</span><input type="range" id="rvSize" min="0" max="1" step="0.01"></label>
 			<label class="row"><span>リバーブの量</span><input type="range" id="rvWet" min="0" max="1" step="0.01"></label>
 			<label class="row"><span>高音の減り方</span><input type="range" id="rvDamp" min="0" max="1" step="0.01"></label>
@@ -186,10 +187,13 @@
 					<option value="4">4分音符（4マス）</option><option value="8">2分音符（8マス）</option><option value="16">全音符（16マス）</option>
 				</select>
 			</label>
+			<label>音符の操作
+				<select id="rollMode"><option value="put">置く・消す</option><option value="vel">強さを変える</option></select>
+			</label>
 			<label><input type="checkbox" id="ghost" checked> 他のパートを薄く表示</label>
 			<button class="btn" id="undo" title="Ctrl+Z">↶ 元に戻す</button>
 			<button class="btn" id="redo" title="Ctrl+Y">↷ やり直す</button>
-			<span class="hint">マスをクリックで音符を置く／音符をクリックで消す　<kbd>Space</kbd> 再生・停止</span>
+			<span class="hint">マスをクリックで音符を置く／音符をクリックで消す／音符を <kbd>Shift</kbd>＋上下ドラッグで強さを変える　<kbd>Space</kbd> 再生・停止</span>
 		</div>
 		<div id="rollWrap"><div id="rollInner"><canvas id="keys"></canvas><canvas id="grid"></canvas></div></div>
 	</div>
@@ -314,6 +318,8 @@
 			<li><b>拍子</b>：4/4 は1小節 16マス、3/4 は 12マス、6/8 は 12マス（3つずつのまとまり）。</li>
 			<li><b>スウィング</b>：裏の音を少し遅らせて、跳ねたリズムにします（6/8 では使えません）。</li>
 			<li><b>リバーブ</b>：響き。曲全体の大きさ・量・高音の減り方と、パートごとの送る量で決まります。</li>
+			<li><b>表情の強さ</b>：演奏の表情の大きさ（0〜1）。上げるほど、音符の強さで音色が変わり、息・弓・ハンマーの音が増え、長い音のビブラートが深くなります。変えるとすぐ音に反映されます。音符そのものの強弱は、次に「おまかせ生成」や「作り直す」をしたときに、この値で付け直されます。</li>
+			<li><b>音符の強さ</b>：ピアノロールの音符の、塗られた高さと濃さで見えます。「音符の操作」を「強さを変える」にするか、<kbd>Shift</kbd> を押しながら、音符を上下にドラッグすると変わります。</li>
 			<li><b>強さレベル</b>：曲の盛り上がりに合わせてパートを出し入れするための段階（1〜3）。「強さレベル別に保存」はまだ使えません。</li>
 			<li><b>急げ版</b>：同じ曲をテンポを上げて（1.1〜1.5倍）書き出したもの。残り時間が少ないとき用。ファイル名の後ろに <code>_hurry</code> が付きます。</li>
 		</ul>
@@ -345,6 +351,8 @@ const GAME_FILES = ['bgm_title', 'bgm_game', 'bgm_result', 'bgm_title2', 'bgm_ga
 let song = null;
 let selKind = 'melody';  // 選んでいるパートの id
 let undoStack = [], redoStack = [];
+let userExpression = null;  // 画面で動かした表情の強さ（動かすまでは作曲部の既定）。次のおまかせ生成に使う
+let velDrag = null;         // 音符の強さを変えている途中：{ note, v0, y0, moved }
 
 // ------------------------------------------------------------ 共通
 function toast(msg) {
@@ -422,10 +430,10 @@ const player = {
 		this.timer = setTimeout(() => { if (this.playing) this.play(this.position()); }, 250);
 	},
 	// 1音だけ鳴らす（音符を置いたとき）
-	preview(tr, pitch) {
+	preview(tr, pitch, v) {
 		this.ensure();
 		if (this.ctx.state === 'suspended') this.ctx.resume();
-		const tmp = { version: 2, bpm: song.bpm, meter: song.meter, bars: 1, master: song.master, parts: [Object.assign({}, tr, { mute: false, solo: false, notes: [{ s: 0, l: 2, p: pitch, v: 1 }] })] };
+		const tmp = { version: 2, bpm: song.bpm, meter: song.meter, bars: 1, master: song.master, expression: song.expression, parts: [Object.assign({}, tr, { mute: false, solo: false, notes: [{ s: 0, l: 2, p: pitch, v: v === undefined ? 1 : v }] })] };
 		const r = E.render(tmp);
 		const n = Math.min(r.left.length, Math.round(E.SR * 0.6));
 		const b = this.ctx.createBuffer(2, n, r.sampleRate);
@@ -547,10 +555,19 @@ function drawRoll() {
 		if (!vis(n)) continue;
 		const r = rowOf(n.p);
 		if (r < 0) continue;
-		g.globalAlpha = 0.45 + 0.55 * (n.v === undefined ? 1 : n.v);
-		g.fillRect(n.s * CELL_W + 1, r * CELL_H + 1, n.l * CELL_W - 2, CELL_H - 2);
+		// 強さ：音符の枠を薄く塗り、下から強さの分だけ濃く塗る（弱いほど低く・薄い）
+		const v = n.v === undefined ? 1 : n.v, x = n.s * CELL_W + 1, y = r * CELL_H + 1, w = n.l * CELL_W - 2, h = CELL_H - 2, vh = Math.max(2, Math.round(h * v));
+		g.globalAlpha = 0.28;
+		g.fillRect(x, y, w, h);
+		g.globalAlpha = 0.5 + 0.5 * v;
+		g.fillRect(x, y + h - vh, w, vh);
 	}
 	g.globalAlpha = 1;
+	if (velDrag && cur.notes.includes(velDrag.note)) {
+		const n = velDrag.note, r = rowOf(n.p), tx = n.s * CELL_W, ty = r > 0 ? (r - 1) * CELL_H : (r + 1) * CELL_H;
+		g.fillStyle = '#000000'; g.fillRect(tx, ty, 62, CELL_H);
+		g.fillStyle = '#ffffff'; g.font = '12px "Meiryo UI"'; g.fillText(`強さ ${Math.round(n.v * 100)}`, tx + 4, ty + 12);
+	}
 	// 再生位置
 	if (player.playing) {
 		const x = player.position() / stepDur() * CELL_W;
@@ -568,6 +585,16 @@ $('grid').addEventListener('mousedown', (ev) => {
 	if (p === undefined || step < 0 || step >= E.totalSteps(song)) return;
 	const tr = track(selKind);
 	const hit = tr.notes.findIndex((n) => n.p === p && step >= n.s && step < n.s + n.l);
+	if (ev.button === 0 && (ev.shiftKey || $('rollMode').value === 'vel')) {  // 強さを変える（音符の上で押して、上下にドラッグ）
+		if (hit >= 0) {
+			const note = tr.notes[hit];
+			if (note.v === undefined) note.v = 1;
+			velDrag = { note, v0: note.v, y0: ev.clientY, moved: false };
+			ev.preventDefault();
+			drawRoll();
+		}
+		return;
+	}
 	snapshot();
 	if (hit >= 0 || ev.button === 2) {
 		if (hit >= 0) tr.notes.splice(hit, 1);
@@ -580,6 +607,23 @@ $('grid').addEventListener('mousedown', (ev) => {
 	changed();
 });
 $('grid').addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('mousemove', (ev) => {
+	if (!velDrag) return;
+	const v = Math.round(Math.max(0.05, Math.min(1, velDrag.v0 + (velDrag.y0 - ev.clientY) / 100)) * 100) / 100;  // 100px で 0〜1
+	if (v === velDrag.note.v) return;
+	if (!velDrag.moved) { snapshot(); velDrag.moved = true; }
+	velDrag.note.v = v;
+	cancelAnimationFrame(drawRoll.raf);
+	drawRoll.raf = requestAnimationFrame(drawRoll);
+});
+window.addEventListener('mouseup', () => {
+	if (!velDrag) return;
+	const d = velDrag;
+	velDrag = null;
+	if (!d.moved) { drawRoll(); return; }
+	if (!player.playing) player.preview(track(selKind), d.note.p, d.note.v);
+	changed();
+});
 
 // ------------------------------------------------------------ 画面の値
 function fillSelect(sel, entries) {
@@ -699,6 +743,8 @@ function refreshSongForm() {
 	$('bars').value = song.bars;
 	$('beats').value = song.beats || song.bars * beatsPerBar();
 	const rv = song.reverb || { size: 0.5, damp: 0.5, wet: 0.25 };
+	$('expression').value = song.expression || 0;
+	$('expressionV').textContent = Number($('expression').value).toFixed(2);
 	$('rvSize').value = rv.size; $('rvWet').value = rv.wet; $('rvDamp').value = rv.damp;
 	$('master').value = song.master;
 }
@@ -778,6 +824,7 @@ function doGenerate() {
 		bright: $('bright').checked, palette: $('genPalette').value,
 		scale: $('genScale').value || undefined, meter: $('genMeter').value || undefined,
 	};
+	if (userExpression !== null) p.expression = userExpression;
 	if (isJingleStyle(st)) p.beats = Math.max(1, Math.round(Number($('genBeats').value) || st.beats || 8));
 	else p.bars = Number($('genBars').value);
 	let next;
@@ -882,6 +929,8 @@ $('clearPart').addEventListener('click', () => {
 });
 $('name').addEventListener('change', () => { snapshot(); song.name = $('name').value; });
 $('bpm').addEventListener('change', () => { snapshot(); song.bpm = Math.max(50, Math.min(220, Number($('bpm').value) || 120)); $('bpm').value = song.bpm; changed(); });
+$('expression').addEventListener('input', () => { $('expressionV').textContent = Number($('expression').value).toFixed(2); });
+$('expression').addEventListener('change', () => { snapshot(); song.expression = userExpression = Number($('expression').value); changed(); });
 $('master').addEventListener('change', () => { snapshot(); song.master = Number($('master').value); changed(); });
 $('bars').addEventListener('change', () => { snapshot(); song.bars = Number($('bars').value); songEdited(); });
 $('beats').addEventListener('change', () => {

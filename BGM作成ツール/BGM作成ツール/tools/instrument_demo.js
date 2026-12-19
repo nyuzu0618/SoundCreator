@@ -5,6 +5,7 @@
  *   node tools/instrument_demo.js song [--out フォルダ]     … basic_bright（シード 102）を元の音色・生楽器風A・B で書き出す（同じフォルダ）
  *   node tools/instrument_demo.js compare04b [--out フォルダ] … 04b で足した楽器の聞き比べ（試聴/04b_楽器の拡張/聞き比べ/一覧_NN_<楽器ID>.wav）
  *   node tools/instrument_demo.js song04b [--out フォルダ]    … RPG の町・戦闘、ホラー探索を元の音色と 04b の楽器で（試聴/04b_楽器の拡張/曲/）
+ *   node tools/instrument_demo.js song04c [--out フォルダ]    … 表情 0・0.5・1 の曲（basic_bright、RPG の町・戦闘、ホラー探索、ミステリー推理）（試聴/04c_表情/）
  *   node tools/instrument_demo.js <キットID[,キットID…]|drums> [--out フォルダ]
  *     … ドラム：1キットにつき1つの WAV（<キットID>.wav）：0～13 番を DRUM_STEP 秒おきに順に鳴らす。既定の出力先は 試聴/04_楽器/ドラム/
  *     … 1楽器につき1つの WAV（<楽器ID>.wav）：音階（音域の中ほどから1オクターブ上がって下がる）→ 和音（ド・ミ・ソ、ラ・ド・ミ）→ 短いフレーズ（強さを変える）
@@ -152,6 +153,10 @@ const SONGS_04B = [
 	{ style: 'hor_explore', seed: 1, set: [{ i: 'piano2' }, { i: 'musicbox' }, { i: 'choir2', p: { vowel: 'u' } }, { i: 'cello', p: { artic: 'tremolo' } }] },
 ];
 
+// 区分04c のまとめ：同じ曲（音符の高さと位置は同じ）を、表情の強さだけ変えて聞き比べる
+const SONGS_04C = [['basic_bright', 102], ['rpg_town', 1], ['rpg_battle', 1], ['hor_explore', 1], ['mys_deduce', 1]];
+const OUT_04C = path.join(__dirname, '..', '..', '..', '試聴', '04c_表情');
+
 function writeWav(file, a, label) {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, E.toWav(a.left, a.right));
@@ -184,6 +189,13 @@ function main(argv) {
 				writeWav(path.join(outArg || path.join(OUT_04B, '曲'), `${style}_${swap ? '04b楽器' : '元の音色'}.wav`), E.render(song),
 					`${style} ${swap ? '04b楽器' : '元の音色'}（${song.parts.map((p) => p.role + '=' + p.instrument).join(' ')}）`);
 			}
+		}
+		return true;
+	}
+	if (argv[0] === 'song04c') {
+		for (const [style, seed] of SONGS_04C) for (const expression of [0, 0.5, 1]) {
+			const song = E.generate({ style, seed, bars: 16, expression });
+			writeWav(path.join(outArg || OUT_04C, `${style}_表情${String(expression).replace('.', '')}.wav`), E.render(song), `${style} 表情 ${expression}（${song.parts.map((p) => p.role + '=' + p.instrument).join(' ')}）`);
 		}
 		return true;
 	}

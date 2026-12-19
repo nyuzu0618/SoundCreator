@@ -1463,6 +1463,8 @@
 				melody: { volume: 0.42 }, counter: { volume: 0.22 }, pad: { volume: 0.2, reverbSend: 0.5 }, arp: { volume: 0.22 },
 				bass: { volume: 0.4 }, perc: { volume: 0.25 },
 			},
+			// 音程の動き（04c_05。値は instruments.js の pitchMove）：歌うように、ゆっくりつなぐ。ピアノのような動かせない楽器では無視される
+			moves: { melody: { scoop: 0.8, scoopTime: 0.12, porta: 0.16 } },
 			levels: null,
 			bright: { progressions: ['I V vi IV', 'IVmaj7 V7 iii7 vi', 'IV V I I', 'I vi IV V'], scales: ['major'], bpmAdd: 6, rangeUp: 2 },
 		},
@@ -1899,6 +1901,8 @@
 				},
 			},
 			mix: { melody: { volume: 0.36 }, chord: { volume: 0.2 }, bass: { volume: 0.45 }, drums: { volume: 0.28 } },
+			// 音程の動き（04c_05）：ジャズ風に、短く深めのしゃくりと速いつなぎ。ビブラフォンのような動かせない楽器では無視される
+			moves: { melody: { scoop: 1, scoopTime: 0.07, porta: 0.08 } },
 			levels: null,
 			bright: null,
 		},
@@ -2168,6 +2172,10 @@
 				errs.push(`${id}：dynamics は { level, depth, off（0〜2）, beat: { 拍子: [強さ…] }, phrase: [強さ…], roles: { 役割: {…} } } です`);
 			}
 			else if (!Object.values(d.beat).every((a) => Array.isArray(a) && a.length && a.every(num))) errs.push(`${id}：dynamics.beat は拍子ごとの強さの配列です`);
+		}
+		if (def.moves !== undefined && !(def.moves && typeof def.moves === 'object' && Object.keys(def.moves).every((r) => ROLES.includes(r)
+			&& Object.entries(def.moves[r] || {}).every(([k, v]) => ['scoop', 'scoopTime', 'porta', 'bend', 'bendTime', 'drift'].includes(k) && Number.isFinite(v))))) {
+			errs.push(`${id}：moves は { 役割: { scoop, scoopTime, porta, bend, bendTime, drift（数） } } です`);
 		}
 		if (def.cresc !== undefined && !(Array.isArray(def.cresc) && def.cresc.every((c) => c && (c.to === 'intro' || c.to > (c.from || 0))
 			&& (c.a === undefined || (c.a >= 0 && c.a <= 2)) && (c.b === undefined || (c.b >= 0 && c.b <= 2)) && (c.parts === undefined || Array.isArray(c.parts))))) {

@@ -631,7 +631,7 @@
 			const mix = Object.assign({}, Styles.ROLE_MIX[p.role], def.mix && def.mix[p.role], def.mix && def.mix[p.id]);
 			return {
 				id: p.id, role: p.role, name: ROLE_NAMES[p.role] + (p.id === p.role ? '' : p.id.slice(p.role.length)),
-				instrument, params: kit ? {} : { env },
+				instrument, params: kit ? {} : Object.assign({ env }, def.moves && def.moves[p.role]),  // moves：音程の動き（04c_05）。効きは expression 倍
 				volume: mix.volume, pan: mix.pan, reverbSend: mix.reverbSend || 0, level: 1,
 				mute: false, solo: false, notes: p.notes,
 			};

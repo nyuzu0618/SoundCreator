@@ -69,7 +69,9 @@ function refHashes() {
 	return out;
 }
 
-function checkDyn() {
+// part：'curve'（①②と、1音での③）／'ref'（曲・効果音での③）。無ければ両方（check.js all は分けて呼ぶ）
+function checkDyn(part) {
+	if (part === 'ref') return checkRefs();
 	const errs = [];
 	let n = 0;
 	for (const def of I.INSTRUMENTS) {
@@ -98,8 +100,11 @@ function checkDyn() {
 	}
 	console.log(`${errs.length ? 'NG' : 'OK'} 強弱カーブ：楽器 ${n} 個・ドラム ${nd} 音（弱→強で最大音量が下がらない・暗くならない・立ち上がりが遅くならない。強さ 0.25 は 1.0 の ${MIN_PEAK_RATIO} 倍以上）`);
 	errs.slice(0, 30).forEach((e) => console.log('   ' + e));
-	// ③ 曲・効果音の書き出しが基準と1サンプルも同じか
-	let ok = !errs.length;
+	return part === 'curve' ? !errs.length : checkRefs() && !errs.length;
+}
+// ③ 曲・効果音の書き出しが基準と1サンプルも同じか
+function checkRefs() {
+	let ok = true;
 	if (fs.existsSync(REF)) {
 		const ref = JSON.parse(fs.readFileSync(REF, 'utf8')), cur = refHashes();
 		const bad = Object.keys(ref).filter((k) => cur[k] !== ref[k]);
