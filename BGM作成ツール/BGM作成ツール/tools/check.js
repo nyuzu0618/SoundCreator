@@ -22,6 +22,8 @@
  *   node tools/check.js inst <楽器ID|acoustic|all>             … 楽器の試聴（tools/instrument_demo.js）：NaN なし・割れない・最後が無音へ＋音の高さ
  *   node tools/check.js all                                    … 下の TARGETS をまとめて調べる（all 2/8 のように書くと、8つに分けた2番目だけ。分けて同時に実行すると速い）
  *   node tools/check.js noise                                  … ノイズの層（tools/noise_check.js）：強いほど増える・最大音量を押し上げすぎない・expression 0 で前と同じ
+ *   node tools/check.js license [--allow-pending]              … 音源のライセンス（tools/check_licenses.js）：記録・区分・承認。承認待ちは失敗。--allow-pending なら警告だけ
+ *   （--allow-pending は開発中の確認専用で、all の中だけで使う。配布するとき〔spec_detail §17、区分11〕は絶対に付けず、license だけで合格させる）
  * 基準を外れたものがあれば終了コード 1。
  */
 'use strict';
@@ -57,6 +59,8 @@ const TARGETS = [
 	{ type: 'ref' },  // 04_01：楽器の仕組みを変えても basic_* の音が変わらない
 	...InstDemo.idsOf('acoustic').map((ids) => ({ type: 'inst', ids })),  // 04_02～：生楽器風の試聴と音の高さ
 	{ type: 'pitch', ids: 'chip' },     // 04_02：チップ系の音の高さ
+	{ type: 'license' }, { type: 'test', file: './test_licenses.js' },  // 04d_02：音源のライセンス（承認待ちは警告だけ。違反は失敗）と、その検査のテスト
+	{ type: 'test', file: './test_samples.js' },  // 04d_03：サンプル音源の再生部（選び方・高さ・ループ・ステレオ）
 	{ type: 'test', file: './test_chords.js' },  // 02_03：音階と和音進行
 	// 02_04：拍子とスウィング（sec＝ループの長さの秒数。BPM120・8小節）
 	{ type: 'song', file: path.join(__dirname, 'samples', 'meter_3_4.json'), sec: 12 },
@@ -683,6 +687,7 @@ function main(argv) {
 	if (cmd === 'sfx') return checkSfx(path.basename(args[0]), JSON.parse(fs.readFileSync(args[0], 'utf8')), out);
 	if (cmd === 'wav') return checkWav(args[0], kind);
 	if (cmd === 'levels') return checkLevels(args);
+	if (cmd === 'license') return require('./check_licenses.js').checkLicenses(args.find((a) => !a.startsWith('--')), args.includes('--allow-pending'));
 	if (cmd === 'ref') return checkRef();
 	if (cmd === 'dyn') return require('./dyn_check.js').checkDyn();
 	if (cmd === 'expr') return require('./expr_check.js').checkExpr();
@@ -723,6 +728,7 @@ function main(argv) {
 			else if (t.type === 'importance') ok = checkImportance(t.name, t.files.map(readSfxFile)) && ok;
 			else if (t.type === 'sfxLegacy') for (const se of Sfx.PRESETS) ok = checkSfx(se.file + '（古い形）', se) && ok;
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
+			else if (t.type === 'license') ok = require('./check_licenses.js').checkLicenses(undefined, true) && ok;  // 開発中なので --allow-pending と同じ
 			else if (t.type === 'ref') ok = checkRef() && ok;
 			else if (t.type === 'dyn') ok = require('./dyn_check.js').checkDyn(t.part) && ok;
 			else if (t.type === 'expr') ok = require('./expr_check.js').checkExpr() && ok;

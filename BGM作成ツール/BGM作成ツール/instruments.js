@@ -860,13 +860,14 @@
 		if (!hasEnd && !acc && !swl) return null;
 		const v1 = hasEnd ? Math.max(0, Math.min(1, p.velEnd)) : vel;
 		const g1 = hasEnd ? Math.pow(Math.max(v1, 0.02) / Math.max(vel, 0.02), velPow) : 1;
-		let y = 0;
-		return (i, t, x) => {
+		let y = 0, yR = 0;
+		return (i, t, x, right) => {  // right が真なら、ステレオの声の右（フィルターの状態を左と分ける）
 			const u = dur > 0 ? Math.min(1, i / dur) : 1;
 			let m = 1 + (g1 - 1) * u, s = vel + (v1 - vel) * u;
 			if (acc) { const a = Math.exp(-t / 0.08); m *= 1 + acc * a; s = Math.min(1, s * (1 + 0.5 * acc * a)); }
 			if (swl) { const w = Math.min(1, t / swl), sw = 0.25 + 0.75 * w * w * (3 - 2 * w); m *= sw; s *= sw; }
 			const fc = 1500 + 14000 * Math.pow(Math.max(0, Math.min(1, s)), 1.5);
+			if (right) { yR += (1 - Math.exp(-2 * Math.PI * fc / SR)) * (x - yR); return yR * m; }
 			y += (1 - Math.exp(-2 * Math.PI * fc / SR)) * (x - y);
 			return y * m;
 		};
@@ -875,6 +876,7 @@
 	// 声 voice にエンベロープをかけて足す（前の renderTone と同じ計算）。
 	// shape（省略できる）：cut＝離したあとの減り方の急さ（0 でまっすぐ）、trem・tremDepth＝弓のトレモロ（1サンプルあたりの角度・落ち込み）、
 	// change＝途中の強さの変化（noteShape が作る関数）
+	// voice は関数（モノラル）か { L, R }（サンプル音源。左右を別々に読む。R が null ならモノラル）
 	function renderEnv(outL, outR, start, durSamples, voice, env, gain, pan, shape) {
 		const L = outL.length;
 		const rel = Math.max(1, Math.round(env.r * SR));
@@ -889,6 +891,8 @@
 		const relAt = ck ? (x) => (Math.exp(-ck * x) - cEnd) / (1 - cEnd) : (x) => 1 - x;
 		const trem = shape && shape.trem ? shape.trem : 0, tDepth = trem ? shape.tremDepth : 0;
 		const change = shape && shape.change ? shape.change : null;
+		const voiceR = voice.R || null;
+		if (voice.L) voice = voice.L;
 		for (let i = 0; i < total; i++) {
 			const t = i / SR;
 			let e = i < durSamples ? envAt(t) : eOff * relAt((i - durSamples) / rel);
@@ -897,7 +901,8 @@
 			const v = change ? change(i, t, voice(t, e)) : voice(t, e);
 			const idx = (start + i) % L;
 			outL[idx] += v * e * gl;
-			outR[idx] += v * e * gr;
+			if (voiceR) outR[idx] += (change ? change(i, t, voiceR(t, e), true) : voiceR(t, e)) * e * gr;
+			else outR[idx] += v * e * gr;
 		}
 	}
 
@@ -1217,7 +1222,7 @@
 	return {
 		SR, makeRng, pick, hash,
 		INSTRUMENTS, getInstrument, WAVES, WAVE_GAIN, ENVS, DRUM_NAMES,
-		midiToFreq, oscPulse, oscSaw, renderNote, renderDrum, KIT_NAMES, KIT_IDS: Object.keys(DRUM_KITS), DRUM_DYN, NOISE_MAX, NO_MOVE, vibratoOf, kitNames, Reverb,
+		midiToFreq, oscPulse, oscSaw, renderNote, renderEnv, noteShape, renderDrum, KIT_NAMES, KIT_IDS: Object.keys(DRUM_KITS), DRUM_DYN, NOISE_MAX, NO_MOVE, vibratoOf, kitNames, Reverb,
 		makeSvf, METAL_FREQS, makeMetal, metallic,
 	};
 });
