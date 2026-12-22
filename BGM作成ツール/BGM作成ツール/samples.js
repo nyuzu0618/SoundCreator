@@ -2,7 +2,7 @@
  * BGM作成ツール サンプル音源（録音した生楽器の音）  spec_detail §18
  * 音源フォルダーの manifest.json の楽器を登録し、音の高さ・強さに合うサンプルを選んで、読む速さとループを合わせた声（voice）を作る。
  * 声は instruments.js の renderEnv にそのまま渡せる。ほかのファイルは使わない（BgmEngine.Samples にぶら下がる）。
- * Node では loadWav(ids) が 音源/wav/ の WAV を、使う音源ID の分だけ読む。
+ * 使う音源ID の分だけ読む。Node では loadWav(ids) が 音源/wav/ の WAV を、画面では load(ids) が 音源/js/ の .js（tools/build_samples.js で作る）を読む。
  */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) module.exports = factory(require);
@@ -78,6 +78,11 @@
 		instruments.set(id, inst);
 	}
 	function unregister(id) { instruments.delete(id); }
+	// ids に無い音源の波形を手放す（曲を替えても、使わない波形がたまらないように）
+	function keepOnly(ids) {
+		const keep = new Set(ids);
+		for (const id of [...instruments.keys()]) if (!keep.has(id)) unregister(id);
+	}
 	function isReady(id) { return instruments.has(id); }
 	function getInstrument(id) { return instruments.get(id) || null; }
 
@@ -191,6 +196,73 @@
 		return { L: reader(zone.L, ratio, zone.loop, zone.gain), R: zone.R ? reader(zone.R, ratio, zone.loop, zone.gain) : null };
 	}
 
+	// ------------------------------------------------------------ 画面：音源/js/ の <音源ID>.js を <script> で読む（file:// では fetch が使えない）
+	const JS_DIR = '音源/js/';
+	const received = new Map();  // 音源ID → { info, ogg }。.js が receive で置き、波形にしたら消す
+	const loading = new Map();   // 音源ID → 読み込み中の Promise（同じ音源を二重に読まない）
+	let noOgg = false;           // このブラウザは OGG を波形にできない
+	const NO_OGG = 'このブラウザは OGG の音を読めません（Edge か Chrome を使ってください）';
+
+	// 音源/js/<音源ID>.js が呼ぶ。info は manifest.json の楽器の項目、ogg は ファイル名 → OGG の base64
+	function receive(id, info, ogg) { received.set(id, { info, ogg }); }
+
+	function loadScript(id) {
+		return new Promise((resolve, reject) => {
+			const el = document.createElement('script');
+			el.charset = 'utf-8';
+			el.src = JS_DIR + id + '.js';
+			el.onload = () => { el.remove(); resolve(); };
+			el.onerror = () => { el.remove(); reject(new Error(`${JS_DIR}${id}.js を読めません（node tools/build_samples.js で作れます）`)); };
+			document.head.appendChild(el);
+		});
+	}
+	// OGG（base64）を { L, R } に。速さは ctx の 44.1kHz にそろう。R はモノラルなら無し
+	async function decodeOgg(ctx, base64) {
+		const text = atob(base64), bytes = new Uint8Array(text.length);
+		for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+		const b = await new Promise((resolve, reject) => {
+			const p = ctx.decodeAudioData(bytes.buffer, resolve, reject);  // 古いブラウザは Promise を返さない
+			if (p && p.catch) p.catch(reject);
+		});
+		return b.numberOfChannels > 1 ? { L: b.getChannelData(0), R: b.getChannelData(1) } : { L: b.getChannelData(0) };
+	}
+	async function loadOne(id) {
+		if (!/^\w+$/.test(id)) throw new Error(`音源ID「${id}」が正しくありません`);
+		if (noOgg) throw new Error(NO_OGG);
+		try {
+			await loadScript(id);
+			const got = received.get(id);
+			if (!got) throw new Error(`${JS_DIR}${id}.js の中身が正しくありません（node tools/build_samples.js で作り直せます）`);
+			const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+			if (!Ctx) { noOgg = true; throw new Error(NO_OGG); }
+			const ctx = new Ctx(1, 1, SR);
+			const audio = {};
+			await Promise.all(Object.entries(got.ogg).map(async ([file, base64]) => {
+				try { audio[file] = await decodeOgg(ctx, base64); }
+				catch (e) {
+					noOgg = !document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"');
+					throw new Error(noOgg ? NO_OGG : file + ' を波形にできません');
+				}
+			}));
+			register(id, Object.assign({}, got.info, { audio }));
+		} finally { received.delete(id); }
+	}
+	// 音源ID の一覧 ids を読んで登録する（もう読んだものは読み直さない）。読めなかった [{ id, reason }] を返す（loadWav と同じ形）。
+	// onProgress(終わった数, 全部の数) は、1つ読み始めるごとに呼ぶ
+	async function load(ids, onProgress) {
+		if (typeof document === 'undefined') throw new Error('load は画面専用です（Node.js では loadWav）');
+		const todo = [...new Set(ids)].filter((id) => !isReady(id));
+		const failed = [];
+		for (let i = 0; i < todo.length; i++) {
+			const id = todo[i];
+			if (onProgress) onProgress(i, todo.length);
+			if (!loading.has(id)) loading.set(id, loadOne(id).finally(() => loading.delete(id)));
+			try { await loading.get(id); }
+			catch (e) { failed.push({ id, reason: e.message }); }
+		}
+		return failed;
+	}
+
 	// ------------------------------------------------------------ Node：音源/wav/ の WAV を読む
 	// WAV（16bit）を { L, R } に。R はモノラルなら無し
 	function decodeWav(b, name) {
@@ -247,5 +319,5 @@
 		return failed;
 	}
 
-	return { SR, RANGE_MARGIN, SAMPLE_MAP, ARTIC_MAP, DRUM_MAP, resolve, find, resolveDrum, findDrum, speedOf, usesSample, neededFor, register, unregister, isReady, getInstrument, toVelocity, pickSample, voice, loadWav, manifestInfo };
+	return { SR, RANGE_MARGIN, SAMPLE_MAP, ARTIC_MAP, DRUM_MAP, resolve, find, resolveDrum, findDrum, speedOf, usesSample, neededFor, register, unregister, keepOnly, isReady, getInstrument, toVelocity, pickSample, voice, receive, load, loadWav, manifestInfo };
 });

@@ -54,6 +54,9 @@
 	#keys { position: sticky; left: 0; z-index: 2; background: var(--panel); }
 	#toast { position: fixed; right: 16px; bottom: 16px; background: var(--accent); color: #111; padding: 10px 16px; border-radius: 8px; font-weight: bold; opacity: 0; transition: opacity .3s; pointer-events: none; max-width: 480px; }
 	#toast.show { opacity: 1; }
+	#loading { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); background: var(--panel2); color: var(--text); border: 1px solid var(--accent); padding: 10px 18px; border-radius: 8px; font-weight: bold; display: none; }
+	#loading.show { display: block; }
+	#soundInfo { color: #ff9a60; }
 	#help { padding: 16px; gap: 16px; flex-wrap: wrap; align-content: flex-start; }
 	/* 効果音タブ */
 	#se { height: calc(100vh - 52px); }
@@ -146,6 +149,8 @@
 			<label class="row"><span>曲名</span><input type="text" id="name" style="width:170px"></label>
 			<label class="row"><span>曲の種類</span><select id="kind"><option value="loop">ループ</option><option value="jingle">ジングル（ループしない）</option><option value="introLoop">イントロ付きループ</option></select></label>
 			<label class="row" id="introRow"><span>イントロの小節数</span><input type="number" id="introBars" min="0" max="63" step="1"></label>
+			<label class="row" title="サンプル＝録音した生楽器の音。録音の無い楽器（チップ・シンセなど）は合成のまま"><span>音源</span><select id="sound"><option value="synth">合成</option><option value="sample">サンプル（録音）</option></select></label>
+			<div class="hint" id="soundInfo"></div>
 			<label class="row"><span>テンポ（BPM）</span><input type="number" id="bpm" min="50" max="220"></label>
 			<label class="row"><span>拍子</span><select id="meter"></select></label>
 			<label class="row"><span>スウィング（跳ねる）</span><input type="checkbox" id="swingOn"></label>
@@ -318,6 +323,7 @@
 			<li><b>拍子</b>：4/4 は1小節 16マス、3/4 は 12マス、6/8 は 12マス（3つずつのまとまり）。</li>
 			<li><b>スウィング</b>：裏の音を少し遅らせて、跳ねたリズムにします（6/8 では使えません）。</li>
 			<li><b>リバーブ</b>：響き。曲全体の大きさ・量・高音の減り方と、パートごとの送る量で決まります。</li>
+			<li><b>音源</b>：「③ 曲の設定」で選びます。「合成」は計算で作る音、「サンプル（録音）」は録音した生楽器の音。録音の無い楽器（チップ・シンセなど）は、サンプルを選んでも合成で鳴ります。初めて使う楽器は、鳴らす前に読み込みます。</li>
 			<li><b>表情の強さ</b>：演奏の表情の大きさ（0〜1）。上げるほど、音符の強さで音色が変わり、息・弓・ハンマーの音が増え、長い音のビブラートが深くなります。変えるとすぐ音に反映されます。音符そのものの強弱は、次に「おまかせ生成」や「作り直す」をしたときに、この値で付け直されます。</li>
 			<li><b>音符の強さ</b>：ピアノロールの音符の、塗られた高さと濃さで見えます。「音符の操作」を「強さを変える」にするか、<kbd>Shift</kbd> を押しながら、音符を上下にドラッグすると変わります。</li>
 			<li><b>強さレベル</b>：曲の盛り上がりに合わせてパートを出し入れするための段階（1〜3）。「強さレベル別に保存」はまだ使えません。</li>
@@ -328,11 +334,13 @@
 </main>
 
 <div id="toast"></div>
+<div id="loading"></div>
 
 <script src="instruments.js"></script>
 <script src="composer.js"></script>
 <script src="styles.js"></script>
 <script src="sfx.js"></script>
+<script src="samples.js"></script>
 <script src="engine.js"></script>
 <script>
 'use strict';
@@ -386,6 +394,54 @@ function changed() {
 	if (player.playing) player.restartSoon();
 }
 
+// ------------------------------------------------------------ サンプル音源の読み込み（spec_detail §18）
+const SOUND_BUTTONS = ['play', 'saveWav', 'saveHurry', 'sound'];  // 読み込み中は押せない
+const samples = {
+	job: null,  // 読み込みと、その後の処理（次の仕事はこれが終わるまで待つ）
+	// songs（曲データの配列を返す関数）を鳴らす音源を読んでから fn を呼ぶ。読めない音源は、理由を出して合成で鳴らす。
+	// 読むものが無ければその場で fn を呼ぶ
+	use(songs, fn) {
+		if (!this.job && !this.missing(songs()).length) {
+			this.release(songs());
+			$('soundInfo').textContent = '';
+			const wait = fn();
+			if (wait) this.queue(wait);  // 書き出しが終わるまで、使っている波形を手放さない
+			return;
+		}
+		this.queue((this.job || Promise.resolve()).then(() => this.run(songs, fn)));
+	},
+	queue(promise) {
+		const job = promise.catch((e) => alert('音を作れませんでした：' + e.message))
+			.then(() => { if (this.job === job) { this.job = null; this.show(''); } });
+		this.job = job;
+	},
+	needed(list) { return [...new Set(list.flatMap((s) => E.Samples.neededFor(s)))]; },
+	missing(list) { return this.needed(list).filter((id) => !E.Samples.isReady(id)); },
+	async run(songs, fn) {
+		const failed = new Map();
+		// 読んでいる間に曲が変わることがあるので、足りないものが無くなるまでくり返す
+		for (let ids; (ids = this.missing(songs()).filter((id) => !failed.has(id))).length;) {
+			for (const f of await E.Samples.load(ids, (i, n) => this.show(`音源を読み込み中… ${i + 1} / ${n}`))) failed.set(f.id, f.reason);
+		}
+		this.release(songs());
+		if (failed.size) this.warn([...new Set(failed.values())], failed.size);
+		else $('soundInfo').textContent = '';
+		await fn();
+	},
+	// 今の曲と list で使わない波形を手放す
+	release(list) { E.Samples.keepOnly(this.needed([song, ...list])); },
+	show(text) {
+		$('loading').textContent = text;
+		$('loading').classList.toggle('show', !!text);
+		for (const id of SOUND_BUTTONS) $(id).disabled = !!text;
+	},
+	warn(reasons, n) {
+		const text = `${n}個の音源を読めないので、合成で鳴らします：${reasons[0]}` + (reasons.length > 1 ? ` ほか${reasons.length - 1}件` : '');
+		if ($('soundInfo').textContent !== text) toast(text);  // 鳴らすたびに同じ知らせを出さない
+		$('soundInfo').textContent = text;
+	},
+};
+
 // ------------------------------------------------------------ 再生
 const player = {
 	ctx: null, src: null, buffer: null, playing: false, startAt: 0, offset: 0, timer: 0,
@@ -406,9 +462,15 @@ const player = {
 		if (t < d) return t;
 		return this.loopStart + (t - d) % (d - this.loopStart);
 	},
+	req: 0,  // 再生のたのみの番号。読み込みを待つ間に、止めたり別の再生をたのんだりしたら、古い方は鳴らさない
+	// from 秒から再生する。省くと今の位置から
 	play(from) {
 		this.ensure();
 		if (this.ctx.state === 'suspended') this.ctx.resume();
+		const req = ++this.req;
+		samples.use(() => [song], () => { if (req === this.req) this.start(from === undefined ? this.position() : from); });
+	},
+	start(from) {
 		this.stopSource();
 		this.build();
 		this.offset = Math.min(from || 0, this.buffer.duration - 0.01);
@@ -423,17 +485,21 @@ const player = {
 		tick();
 	},
 	stopSource() { if (this.src) { try { this.src.stop(); } catch (e) { } this.src.disconnect(); this.src = null; } },
-	stop() { this.stopSource(); this.playing = false; this.offset = 0; $('play').textContent = '▶ 再生'; drawRoll(); updatePos(); },
+	stop() { this.req++; this.stopSource(); this.playing = false; this.offset = 0; $('play').textContent = '▶ 再生'; drawRoll(); updatePos(); },
 	// 編集したら少し待ってから、同じ位置から再生し直す
 	restartSoon() {
 		clearTimeout(this.timer);
-		this.timer = setTimeout(() => { if (this.playing) this.play(this.position()); }, 250);
+		this.timer = setTimeout(() => { if (this.playing) this.play(); }, 250);
 	},
 	// 1音だけ鳴らす（音符を置いたとき）
 	preview(tr, pitch, v) {
+		if (samples.job) return;  // 読み込み中は鳴らさない
 		this.ensure();
 		if (this.ctx.state === 'suspended') this.ctx.resume();
-		const tmp = { version: 2, bpm: song.bpm, meter: song.meter, bars: 1, master: song.master, expression: song.expression, parts: [Object.assign({}, tr, { mute: false, solo: false, notes: [{ s: 0, l: 2, p: pitch, v: v === undefined ? 1 : v }] })] };
+		const tmp = { version: 2, bpm: song.bpm, meter: song.meter, bars: 1, master: song.master, expression: song.expression, sound: song.sound, parts: [Object.assign({}, tr, { mute: false, solo: false, notes: [{ s: 0, l: 2, p: pitch, v: v === undefined ? 1 : v }] })] };
+		samples.use(() => [tmp], () => this.previewSong(tmp));
+	},
+	previewSong(tmp) {
 		const r = E.render(tmp);
 		const n = Math.min(r.left.length, Math.round(E.SR * 0.6));
 		const b = this.ctx.createBuffer(2, n, r.sampleRate);
@@ -719,6 +785,7 @@ function refreshSong() {
 	refreshSongInfo();
 	refreshProg();
 	drawRoll();
+	if (!samples.job) samples.release([]);
 }
 // ③ 曲の設定の値（種類・拍子・スウィング・長さ・リバーブ・全体の音量）
 function refreshSongForm() {
@@ -743,6 +810,8 @@ function refreshSongForm() {
 	$('bars').value = song.bars;
 	$('beats').value = song.beats || song.bars * beatsPerBar();
 	const rv = song.reverb || { size: 0.5, damp: 0.5, wet: 0.25 };
+	$('sound').value = song.sound || 'synth';
+	if (song.sound !== 'sample') $('soundInfo').textContent = '';
 	$('expression').value = song.expression || 0;
 	$('expressionV').textContent = Number($('expression').value).toFixed(2);
 	$('rvSize').value = rv.size; $('rvWet').value = rv.wet; $('rvDamp').value = rv.damp;
@@ -831,6 +900,7 @@ function doGenerate() {
 	try { next = E.generate(p); }
 	catch (e) { alert('作れませんでした：' + e.message); return; }
 	if (song) snapshot();
+	if (song) next.sound = song.sound;  // 音源の選択は、曲を作り直しても残す
 	song = next;
 	refreshSong();
 	if (player.playing) player.play(0);
@@ -867,9 +937,10 @@ function regenWithProg() {
 	const r = E.Composer.regenerateWithProgression(song, text);
 	if (!r.ok) { showProgError(text, r); toast('進行が読めませんでした（赤いところ）'); return; }
 	snapshot();
+	r.song.sound = song.sound;
 	song = r.song;
 	refreshSong();
-	if (player.playing) player.play(player.position());
+	if (player.playing) player.play();
 	toast('この進行で作り直しました');
 }
 
@@ -947,6 +1018,7 @@ $('kind').addEventListener('change', () => {
 	if (song.kind !== 'introLoop') song.introBars = 0;
 	songEdited();
 });
+$('sound').addEventListener('change', () => { snapshot(); song.sound = $('sound').value; refreshSongForm(); changed(); });
 $('introBars').addEventListener('change', () => {
 	snapshot();
 	song.introBars = Math.max(0, Math.min(song.bars - 1, Math.round(Number($('introBars').value) || 0)));
@@ -988,8 +1060,8 @@ function fileBase() {
 	return (v || defaultFileBase()).replace(/[\\/:*?"<>|\s]/g, '_');
 }
 // 種類ごとに書き出すファイル（イントロ付きループは _intro と _loop。イントロ 0 小節なら _loop だけ）
-function wavFiles(r, base) {
-	if (song.kind === 'introLoop') {
+function wavFiles(r, base, kind = song.kind) {
+	if (kind === 'introLoop') {
 		if (!r.intro || r.intro.left.length === 0) return [[base + '_loop.wav', r.loop || r]];
 		return [[base + '_intro.wav', r.intro], [base + '_loop.wav', r.loop]];
 	}
@@ -1011,22 +1083,29 @@ $('fileName').addEventListener('input', () => { fileNameAuto = $('fileName').val
 $('fileName').addEventListener('change', () => { if (!$('fileName').value.trim()) { fileNameAuto = true; refreshSave(); } });
 $('hurryRate').addEventListener('change', () => { $('hurryRate').value = hurryRate(); refreshSave(); });
 // 書き出しは重いことがあるので、先に知らせてから描く。複数ファイルは少しずつずらして保存する（ブラウザに止められにくくする）
+// 音源を読んでいる間に曲を変えても、押したときの曲を書き出す
 function exportWav(renderFn, base, label) {
-	toast('書き出しています…');
-	setTimeout(() => {
-		let r;
-		try { r = renderFn(); }
-		catch (e) { alert('書き出せませんでした：' + e.message); return; }
-		const files = wavFiles(r, base);
-		files.forEach(([name, a], i) => setTimeout(() => download(name, E.toWav(a.left, a.right), 'audio/wav'), i * 400));
-		const sec = r.left.length / r.sampleRate;
-		toast(`${label}${files.map((f) => f[0]).join(' と ')} を保存しました（${sec.toFixed(1)}秒）。ゲームの Assets\\Sound に入れてください`);
-	}, 30);
+	if (samples.job) return;
+	const target = JSON.parse(JSON.stringify(song));
+	samples.use(() => [target], () => new Promise((done) => {
+		toast('書き出しています…');
+		setTimeout(() => {
+			try { saveFiles(renderFn(target), target, base, label); }
+			catch (e) { alert('書き出せませんでした：' + e.message); }
+			done();
+		}, 30);
+	}));
 }
-$('saveWav').addEventListener('click', () => exportWav(() => E.render(song), fileBase(), ''));
+function saveFiles(r, target, base, label) {
+	const files = wavFiles(r, base, target.kind);
+	files.forEach(([name, a], i) => setTimeout(() => download(name, E.toWav(a.left, a.right), 'audio/wav'), i * 400));
+	const sec = r.left.length / r.sampleRate;
+	toast(`${label}${files.map((f) => f[0]).join(' と ')} を保存しました（${sec.toFixed(1)}秒）。ゲームの Assets\\Sound に入れてください`);
+}
+$('saveWav').addEventListener('click', () => exportWav((s) => E.render(s), fileBase(), ''));
 $('saveHurry').addEventListener('click', () => {
 	const k = hurryRate();
-	exportWav(() => E.renderHurry(song, k), fileBase() + '_hurry', `急げ版（×${k}）：`);
+	exportWav((s) => E.renderHurry(s, k), fileBase() + '_hurry', `急げ版（×${k}）：`);
 });
 $('saveJson').addEventListener('click', () => {
 	download(fileBase() + '.json', JSON.stringify(song, null, 1), 'application/json');
@@ -1061,7 +1140,7 @@ $('fileInput').addEventListener('change', () => {
 	};
 	reader.readAsText(f);
 });
-$('play').addEventListener('click', () => player.play(player.position()));
+$('play').addEventListener('click', () => player.play());
 $('stop').addEventListener('click', () => player.stop());
 $('ghost').addEventListener('change', drawRoll);
 function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify(song)); song = JSON.parse(undoStack.pop()); refreshSong(); changed(); }
@@ -1072,7 +1151,7 @@ document.addEventListener('keydown', (ev) => {
 	if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
 	// 効果音タブでは Space で効果音を鳴らす
 	if ($('se').classList.contains('on')) { if (ev.code === 'Space') { ev.preventDefault(); sePlay(); } return; }
-	if (ev.code === 'Space') { ev.preventDefault(); if (player.playing) player.stop(); else player.play(0); }
+	if (ev.code === 'Space') { ev.preventDefault(); if (player.playing) player.stop(); else if (!samples.job) player.play(0); }
 	if (ev.ctrlKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); undo(); }
 	if (ev.ctrlKey && ev.key.toLowerCase() === 'y') { ev.preventDefault(); redo(); }
 });
