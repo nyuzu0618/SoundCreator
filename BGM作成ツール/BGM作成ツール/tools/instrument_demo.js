@@ -6,6 +6,8 @@
  *   node tools/instrument_demo.js compare04b [--out フォルダ] … 04b で足した楽器の聞き比べ（試聴/04b_楽器の拡張/聞き比べ/一覧_NN_<楽器ID>.wav）
  *   node tools/instrument_demo.js song04b [--out フォルダ]    … RPG の町・戦闘、ホラー探索を元の音色と 04b の楽器で（試聴/04b_楽器の拡張/曲/）
  *   node tools/instrument_demo.js song04c [--out フォルダ]    … 表情 0・0.5・1 の曲（basic_bright、RPG の町・戦闘、ホラー探索、ミステリー推理）（試聴/04c_表情/）
+ *   node tools/instrument_demo.js inst04d [--out フォルダ]    … サンプル音源の試聴：対応表の全楽器・奏法・ドラムキットを合成とサンプルの組で（試聴/04d_サンプル音源/楽器/）
+ *   node tools/instrument_demo.js song04d [i/n] [--out フォルダ] … 全場面のスタイルを、同じシードの合成とサンプルの組で（試聴/04d_サンプル音源/曲/ と ジングル/）。i/n は分けて実行するとき
  *   node tools/instrument_demo.js <キットID[,キットID…]|drums> [--out フォルダ]
  *     … ドラム：1キットにつき1つの WAV（<キットID>.wav）：0～13 番を DRUM_STEP 秒おきに順に鳴らす。既定の出力先は 試聴/04_楽器/ドラム/
  *     … 1楽器につき1つの WAV（<楽器ID>.wav）：音階（音域の中ほどから1オクターブ上がって下がる）→ 和音（ド・ミ・ソ、ラ・ド・ミ）→ 短いフレーズ（強さを変える）
@@ -157,6 +159,104 @@ const SONGS_04B = [
 const SONGS_04C = [['basic_bright', 102], ['rpg_town', 1], ['rpg_battle', 1], ['hor_explore', 1], ['mys_deduce', 1]];
 const OUT_04C = path.join(__dirname, '..', '..', '..', '試聴', '04c_表情');
 
+// ------------------------------------------------------------ 区分04d のサンプル音源の試聴（04d_10）
+const OUT_04D = path.join(__dirname, '..', '..', '..', '試聴', '04d_サンプル音源');
+const VELS_04D = [0.35, 0.95];   // 弱・強。録音の弱い層（〜80/127）と強い層（81/127〜）に1つずつ
+const LONG_04D = { vel: 0.7, sec: 3 };  // のばす音（つなぎ目を聞く）の強さと長さ
+const EXPRESSION_04D = 0.5;      // スタイルで作る曲の既定の表情の強さ
+const SONG_SEED_04D = 1;
+const DRUM_VOLUME_04D = 0.4;     // 録音のドラムは打つ瞬間が大きいので、割れないように合成とそろえて下げる
+const VOLUME_04D = { kalimba: 0.2 };  // 同じ理由で下げる音源（ほかは VOLUME）
+// 対応表に無く、画面で選んだときだけ鳴る音源（合成の組は無い）。[音源ID, 合成に替わるときの楽器ID]
+const EXTRA_04D = [['guitar_distortion', 'saw'], ['guitar_steel', 'guitar'], ['guitar_clean', 'guitar'], ['piccolo', 'flute'], ['harpsichord', 'pianolike'],
+	['harmonica', 'clarinet'], ['kalimba', 'marimba'], ['dan_tranh', 'koto']];
+
+// 試聴する組：{ name, inst, artic, sampleId } とドラムの { name, kit }
+function items04d() {
+	const S = E.Samples, list = [];
+	for (const inst of Object.keys(S.SAMPLE_MAP)) {
+		list.push({ name: inst, inst });
+		for (const artic of Object.keys(S.ARTIC_MAP[inst] || {})) list.push({ name: inst + '_' + artic, inst, artic });
+	}
+	for (const kit of Object.keys(S.DRUM_MAP)) list.push({ name: kit, kit });
+	for (const [sampleId, inst] of EXTRA_04D) list.push({ name: '画面で選ぶ_' + sampleId, inst, sampleId });
+	return list;
+}
+const map04d = (x) => (x.sampleId ? x.sampleId : (x.artic && E.Samples.ARTIC_MAP[x.inst][x.artic]) || E.Samples.SAMPLE_MAP[x.inst]);
+// 組で使う音源ID（奏法の表に無い高さは、ふつうの音源を使う）
+function ids04d(x) {
+	const S = E.Samples;
+	if (x.kit) return [...new Set(I.kitNames(x.kit).map((n, k) => S.resolveDrum(x.kit, k)))];
+	const of = (m) => (Array.isArray(m) ? m.map((r) => r[1]) : [m]);
+	return [...new Set([...of(map04d(x)), ...(x.sampleId ? [] : of(S.SAMPLE_MAP[x.inst]))].filter(Boolean))];
+}
+// 鳴らす音 [秒, 長さ, 高さ（ドラムは番号）, 強さ] の並び。合成とサンプルで同じ。音源を読み込んだあとに呼ぶ
+//   楽器：録音で鳴らせる音域の全部をドレミで下から上へ、弱 → 強。のばす楽器は最後に低・中・高の長い音　ドラム：全番号を弱 → 強
+function score04d(x) {
+	const notes = [];
+	let t = 0;
+	if (x.kit) {
+		for (const v of VELS_04D) { I.kitNames(x.kit).forEach((n, k) => { notes.push([t, 0, k, v]); t += DRUM_STEP; }); t += 1; }
+		return { notes, sec: t };
+	}
+	const S = E.Samples, r = x.sampleId ? S.getInstrument(x.sampleId).range : I.getInstrument(x.inst).range, pitches = [];
+	for (let m = r[0]; m <= r[1]; m++) {
+		if ([0, 2, 4, 5, 7, 9, 11].includes(m % 12) && S.find(x.inst, m, 0.7, 0, x.artic, x.sampleId).zone) pitches.push(m);
+	}
+	const sustain = !x.artic && ids04d(x).some((id) => S.getInstrument(id).kind === 'sustain') || x.artic === 'tremolo';
+	const step = sustain ? 0.45 : 0.3;
+	for (const v of VELS_04D) { for (const m of pitches) { notes.push([t, step * 0.92, m, v]); t += step; } t += 1; }
+	if (sustain) for (const k of [0.15, 0.5, 0.85]) { notes.push([t, LONG_04D.sec, pitches[Math.round(k * (pitches.length - 1))], LONG_04D.vel]); t += LONG_04D.sec + 0.6; }
+	return { notes, sec: t };
+}
+function demo04d(x, sample) {
+	const { notes, sec } = score04d(x), N = Math.round((sec + TAIL_SEC) * SR);
+	const left = new Float32Array(N), right = new Float32Array(N), fallback = {};
+	const out = { L: left, R: right, gain: x.kit ? DRUM_VOLUME_04D : VOLUME_04D[x.sampleId] || VOLUME, pan: 0, expression: EXPRESSION_04D, fallback, samples: sample ? E.Samples : null, sampleId: x.sampleId };
+	for (const [t, d, p, v] of notes) {
+		if (x.kit) I.renderDrum(out, Math.round(t * SR), x.kit, p, v);
+		else I.renderNote(out, Math.round(t * SR), Math.round(d * SR), p, v, x.inst, { artic: x.artic, expression: EXPRESSION_04D });
+	}
+	const fade = Math.round(SR * 0.01);
+	for (let i = 0; i < fade; i++) { const g = i / fade; left[N - 1 - i] *= g; right[N - 1 - i] *= g; }
+	return { left, right, notes, fallback };
+}
+function loadOrStop(ids) {
+	const failed = E.Samples.loadWav(ids);
+	if (failed.length) throw new Error('音源の WAV を読めません：' + failed.map((f) => f.id + '（' + f.reason + '）').join('、'));
+}
+function writeInst04d(outDir) {
+	items04d().forEach((x, k) => {
+		const ids = ids04d(x), base = path.join(outDir, String(k + 1).padStart(2, '0') + '_' + x.name);
+		E.Samples.keepOnly(ids);
+		loadOrStop(ids);
+		for (const sample of x.sampleId ? [true] : [false, true]) {
+			const a = demo04d(x, sample), used = [...new Set(a.notes.map((n) => (x.kit ? E.Samples.resolveDrum(x.kit, n[2]) : E.Samples.resolve(x.inst, n[2], x.artic, x.sampleId))))], fell = Object.values(a.fallback).reduce((n, c) => n + c, 0);
+			writeWav(base + (sample ? '_サンプル.wav' : '_合成.wav'), a, `${x.name}（${used.join('・')}、${a.notes.length}音${fell ? '、合成に替わった音 ' + fell : ''}）`);
+		}
+	});
+}
+// part は "i/n"（分けて実行）
+function writeSongs04d(part, outArg) {
+	const m = /^(\d+)\/(\d+)$/.exec(part || ''), styles = E.STYLES.filter((d) => d.palettes && d.palettes.acoustic);
+	for (const d of m ? styles.filter((x, k) => k % Number(m[2]) === Number(m[1]) - 1) : styles) {
+		const song = E.generate({ style: d.id, seed: SONG_SEED_04D, bars: 16, palette: 'acoustic' });
+		for (const sound of ['synth', 'sample']) {
+			song.sound = sound;
+			if (sound === 'sample') { E.Samples.keepOnly(E.Samples.neededFor(song)); loadOrStop(E.Samples.neededFor(song)); }
+			const r = E.render(song), name = sound === 'sample' ? 'サンプル' : '合成';
+			const base = path.join(outArg || path.join(OUT_04D, d.kind === 'jingle' ? 'ジングル' : '曲'), `${d.id}_s${SONG_SEED_04D}_${name}`);
+			const all = song.parts.reduce((n, p) => n + p.notes.length, 0), fell = sound === 'sample' ? r.fallback.notes : 0;
+			const label = `${d.id} ${name}${fell ? `（合成に替わった音符 ${fell}/${all}）` : ''}`;
+			if (r.intro) {  // イントロ付きループは2つ
+				if (r.intro.left.length) writeWav(base + '_intro.wav', r.intro, label + ' イントロ');
+				writeWav(base + '_loop.wav', r.loop, label + ' ループ');
+			}
+			else writeWav(base + '.wav', r, label);
+		}
+	}
+}
+
 function writeWav(file, a, label) {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, E.toWav(a.left, a.right));
@@ -199,6 +299,8 @@ function main(argv) {
 		}
 		return true;
 	}
+	if (argv[0] === 'inst04d') { writeInst04d(outArg || path.join(OUT_04D, '楽器')); return true; }
+	if (argv[0] === 'song04d') { writeSongs04d(argv[1], outArg); return true; }
 	if (argv[0] === 'song') {
 		for (const [name, set] of Object.entries(SONG_SETS)) {
 			const song = E.generate({ style: SONG_STYLE, seed: SONG_SEED });
