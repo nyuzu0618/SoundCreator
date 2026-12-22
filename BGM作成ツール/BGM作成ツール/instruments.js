@@ -683,6 +683,8 @@
 	// 曲の最後からはみ出した余韻は曲の頭に回り込ませるので、ループしてもつなぎ目が出ない
 	// 奏法と人間らしさ（04b_04）も params で：artic（staccato / tremolo / pizz）・human（0～1。0 または無しで前と同じ音）・
 	// bowRate・bowDepth（tremolo の速さと深さ）。stack の楽器は chorus（true でゆっくり揺れる。下の stack を見る）
+	// out.samples（samples.js の Samples。04d_04）があればサンプルで鳴らす。使えるサンプルが無い音は合成で鳴らし、out.fallback[理由] を1つ増やす。
+	// out.sampleId はパートの音源ID の指定。サンプルでも、強さ・表情・人間らしさ・音程の動き・奏法・エコーの計算は合成と同じ
 	function renderNote(out, start, dur, midi, vel, instId, params) {
 		let def = INSTRUMENT_MAP[instId] || INSTRUMENT_MAP.sine;
 		const known = !!INSTRUMENT_MAP[instId];
@@ -709,12 +711,16 @@
 			velPow = 1 - dy.vol * ex;
 			if (p.vibRate && p.vibDepth) Object.assign(p, vibratoOf(p, ex, dy.vib, vel, dur / SR));
 		}
-		const move = ex ? pitchMove(out, p, def, ex, start, dur, midi, artic, hash(def.id, midi, start, vel)) : null;  // 音程の動き（04c_05）
-		let env = envOf(def, p.env);
+		const seed = hash(def.id, midi, start, vel);  // ノイズのシード：同じ曲なら同じ音。サンプルの別テイクもこれで選ぶ
+		const move = ex ? pitchMove(out, p, def, ex, start, dur, midi, artic, seed) : null;  // 音程の動き（04c_05）
+		const smp = out.samples ? sampleFor(out, def.id, midi, vel, seed, params ? params.artic : undefined) : null;
+		if (smp && smp.articulation === artic) artic = undefined;  // その奏法で録音された音源なら、下の staccato・tremolo の計算を重ねない（04d_06）
+		// サンプルは立ち上がりも減り方も録音に入っているので、離したあとの長さだけを音源から取る
+		let env = smp && !(p.env && typeof p.env === 'object') ? { a: SAMPLE_ATTACK, d: 0, s: 1, r: smp.release } : envOf(def, p.env);
 		let freq = midiToFreq(midi);
 		const method = METHODS[def.method] || METHODS.osc;
-		const seed = hash(def.id, midi, start, vel);  // ノイズのシード：同じ曲なら同じ音
-		let gain = (out.gain === undefined ? 1 : out.gain) * (velPow === 1 ? vel : Math.pow(vel, velPow)) * (known ? def.gain : 0.5);
+		const instGain = smp ? 1 : known ? def.gain : 0.5;  // サンプルの音量は音源の gainDb（voice に入っている）で決まる
+		let gain = (out.gain === undefined ? 1 : out.gain) * (velPow === 1 ? vel : Math.pow(vel, velPow)) * instGain;
 		const st = def.style;
 		let shape = null;  // renderEnv の追加の形（無ければ前と同じ計算）
 		const h = Math.max(0, Math.min(1, +p.human || 0));
@@ -741,12 +747,20 @@
 		}
 		// 途中の強さの変化（04c_03）は音ごとに状態を持つので、描くたびに作る
 		const shaped = () => { const change = noteShape(p, vel, dur, velPow); return change ? Object.assign({}, shape, { change }) : shape; };
-		const sound = (f, sd, at) => { const v = method(p, f, vel, sd, at); return move ? moveVoice(v, move) : v; };
+		const sound = (f, sd, at) => {
+			if (smp) {
+				const v = out.samples.voice(smp.zone, f);
+				return move ? { L: moveVoice(v.L, move), R: v.R ? moveVoice(v.R, move) : null } : v;
+			}
+			const v = method(p, f, vel, sd, at);
+			return move ? moveVoice(v, move) : v;
+		};
 		const voice = sound(freq, seed, start);  // start は加算合成のロータリー風の揺らぎだけが使う（04b_05）
 		renderEnv(out.L, out.R, start, dur, voice, env, gain, out.pan || 0, shaped());
-		// ノイズの層（04c_04）：expression 0 なら何もしない。疑似コーラスの重ねた音には付けない
-		const nGain = gain / (known ? def.gain : 0.5) * brightness(def.dyn ? def.dyn.noise : 0, vel);
-		const nAmt = ex && def.noise ? Math.min(NOISE_MAX, def.noise.amp * ex * Math.max(0, Math.min(2, p.noiseLayer === undefined ? 1 : +p.noiseLayer || 0))) : 0;
+		// ノイズの層（04c_04）：expression 0 なら何もしない。疑似コーラスの重ねた音には付けない。
+		// サンプルには録音の息・弓の音が入っているので、パートに noiseLayer を書いたときだけ重ねる
+		const nGain = gain / instGain * brightness(def.dyn ? def.dyn.noise : 0, vel);
+		const nAmt = ex && def.noise ? Math.min(NOISE_MAX, def.noise.amp * ex * Math.max(0, Math.min(2, p.noiseLayer === undefined ? (smp ? 0 : 1) : +p.noiseLayer || 0))) : 0;
 		const nRel = def.release ? def.release.amp * ex * Math.max(0, Math.min(1, +p.noiseRelease || 0)) : 0;
 		const layer = (at, k) => {
 			if (nAmt) renderNoise(out, at, dur, def.noise, freq, seed, env, nGain * k * nAmt, shaped());
@@ -770,6 +784,18 @@
 				if (nAmt || nRel) layer(start + k * dS, g / gain);
 			}
 		}
+	}
+
+	// 1音に使うサンプル { zone, release（離したあとの秒数）, articulation（録音の奏法）}。無ければ null（合成で鳴らす）にして、理由ごとに数える
+	const SAMPLE_ATTACK = 0.001;  // 録音の頭で「プツッ」と言わないための短い立ち上がり（秒）
+	function sampleFor(out, instId, midi, vel, seed, artic) {
+		const f = out.samples.find(instId, midi, vel, seed, artic, out.sampleId);
+		if (!f.zone) {
+			if (out.fallback) out.fallback[f.reason] = (out.fallback[f.reason] || 0) + 1;
+			return null;
+		}
+		const { release, articulation } = out.samples.getInstrument(f.id);
+		return { zone: f.zone, release: release > 0 ? release : 0.2, articulation };
 	}
 
 	// ------------------------------------------------------------ ビブラートと音程の動き（04c_05。どれも expression 0 なら効かない）
@@ -1054,6 +1080,7 @@
 		const ex = Math.max(0, Math.min(1, out.expression || 0)), v0 = vel === undefined ? 1 : vel;
 		const gain = (out.gain === undefined ? 1 : out.gain) * (ex ? Math.pow(v0, 1 - DRUM_DYN.vol * ex) : v0);
 		const pan = out.pan || 0;
+		if (out.samples && renderSampleDrum(out, start, kitId, index, v0, gain, pan)) return;  // サンプル（04d_05）。使えなければ下の合成
 		let spec = kit[index];
 		if (ex && spec) {
 			const nf = 1 - ex * DRUM_DYN.noise * (1 - v0), pf = 1 - ex * DRUM_DYN.pitch * (1 - v0);
@@ -1069,6 +1096,50 @@
 			const idx = (start + i) % L;
 			out.L[idx] += buf[i] * gl;
 			out.R[idx] += buf[i] * gr;
+		}
+	}
+
+	// ドラムの1打をサンプルで描く（04d_05）。使えるサンプルが無ければ、理由を数えて false。強さと表情は音量（gain）と録音の強弱の段で付く。
+	// out に覚えておくもの：takes＝番号ごとの前のテイク（続けて同じ録音を使わない）、chokes＝止め合う組ごとの、これまでの打（ハイハットの開と閉）。
+	// out.wrap が false（イントロ・ジングル）なら、終わりからはみ出した余韻を頭に回り込ませない
+	const CHOKE_FADE = Math.round(0.015 * SR);  // 前の音を止めるときに消す長さ（サンプル数）
+	function renderSampleDrum(out, start, kitId, index, vel, gain, pan) {
+		const takes = out.takes || (out.takes = {}), tone = DRUM_KITS[kitId][index] && (DRUM_KITS[kitId][index].tones || [])[0];
+		const f = out.samples.findDrum(kitId, index, vel, hash(kitId, index, start, vel), takes[index], tone ? 69 + 12 * Math.log2(tone.f / 440) : undefined);  // 高さは合成の音と同じ
+		if (!f.zone) {
+			if (out.fallback) out.fallback[f.reason] = (out.fallback[f.reason] || 0) + 1;
+			return false;
+		}
+		takes[index] = f.zone.file;
+		const L = out.L.length, wrap = out.wrap !== false;
+		const hit = { start, zone: f.zone, freq: midiToFreq(f.midi), len: Math.ceil(f.zone.L.length / out.samples.speedOf(f.zone, f.midi)), gl: gain * Math.min(1, 1 - pan), gr: gain * Math.min(1, 1 + pan), cut: Infinity };
+		if (!wrap) hit.len = Math.min(hit.len, L - start);
+		if (f.choke) {
+			// 次に同じ組の音が鳴るまでの長さ。ループなら曲の頭の音まで（自分しか無ければ1周）。同時の音は止め合わない
+			const gap = (a, b) => (wrap ? ((b - a) % L + L) % L || L : b > a ? b - a : Infinity);
+			const group = (out.chokes = out.chokes || {})[f.choke] || (out.chokes[f.choke] = []);
+			hit.cut = gap(start, start);
+			for (const h of group) {
+				hit.cut = Math.min(hit.cut, gap(start, h.start));
+				const c = gap(h.start, start);
+				if (c < h.cut) { if (c < h.len) drawHit(out, h, h.cut, c); h.cut = c; }  // もう描いた音の、止めたあとの分を引く
+			}
+			group.push(hit);
+		}
+		drawHit(out, hit, null, hit.cut);
+		return true;
+	}
+	// 打 h を「cut で止めた音」として足す。from（前に描いたときの cut）があれば、それとの差だけを足す
+	function drawHit(out, h, from, cut) {
+		const L = out.L.length, v = out.samples.voice(h.zone, h.freq);
+		const env = (i, c) => (i < c ? 1 : i < c + CHOKE_FADE ? 1 - (i - c) / CHOKE_FADE : 0);
+		const end = Math.min(h.len, (from === null ? cut : from) + CHOKE_FADE);
+		for (let i = 0; i < end; i++) {
+			const l = v.L(), r = v.R ? v.R() : l, g = from === null ? env(i, cut) : env(i, cut) - env(i, from);
+			if (!g) continue;
+			const idx = (h.start + i) % L;
+			out.L[idx] += l * g * h.gl;
+			out.R[idx] += r * g * h.gr;
 		}
 	}
 

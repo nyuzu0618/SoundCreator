@@ -16,6 +16,39 @@
 
 	const instruments = new Map();  // 音源ID → SampleInstrument
 
+	// 合成の楽器ID → 音源ID（spec_detail §18 の対応表）。配列は [この高さ以下, 音源ID] の並び。ここに無い楽器は合成のまま
+	const SAMPLE_MAP = {
+		pianolike: 'piano', piano2: 'piano', marimba: 'marimba', marimba2: 'marimba',
+		vibraphone: 'vibraphone', glockenspiel: 'glockenspiel', harp: 'harp', timpani: 'timpani',
+		tubularbell: [[78, 'tubular_bells'], [Infinity, 'tubular_bells_high']],
+		guitar: 'guitar_nylon',
+		strings: [[52, 'cellos'], [59, 'violas'], [Infinity, 'violins']], violin: 'violins', cello: 'cellos',
+		pizzicato: [[35, 'contrabass_pizz'], [54, 'cellos_pizz'], [Infinity, 'violins_pizz']],
+		acousticbass: 'contrabass_pizz', electricbass: 'bass',
+		brass: [[55, 'trombone'], [Infinity, 'trumpet']],
+		horn: [[63, 'horn'], [Infinity, 'trumpet']],  // ホルンは C4～D5 の録音が無い
+		trombone: 'trombone', tuba: 'tuba',
+		flute: 'flute', clarinet: 'clarinet', oboe: 'oboe', bassoon: 'bassoon', ocarina: 'ocarina', recorder: 'recorder',
+		sax: 'tenor_sax', organ: 'pipe_organ',
+	};
+	// ドラムキット → 番号ごとの音源ID（spec_detail §18）。その音源の、同じ drumNumber の音を使う。ここに無いキットは合成のまま
+	const DRUM_MAP = {
+		kit_standard: (n) => (n === 9 ? 'percussion' : n === 11 ? 'timpani' : 'drums'),
+		kit_orchestral: (n) => (n === 0 || n === 7 || n === 8 || n === 9 ? 'percussion' : n === 11 ? 'timpani' : 'drums'),
+	};
+	const PAD_NOTE = 60;  // 高さの無い音（ドラム）の rootNote。この高さで鳴らすと録音のままの速さ
+	// 奏法（params.artic）で録音された音源（spec_detail §18）。形は SAMPLE_MAP と同じで、null の高さとここに無い組は、ふつうの音源に今の奏法の計算をかける
+	const BOWED = {
+		staccato: [[54, 'cellos_spiccato'], [Infinity, 'violins_spiccato']],
+		tremolo: [[54, 'cellos_tremolo'], [Infinity, 'violins_tremolo']],
+		pizz: SAMPLE_MAP.pizzicato,
+	};
+	const ARTIC_MAP = {
+		strings: BOWED, violin: BOWED, cello: BOWED,
+		brass: { staccato: [[55, null], [Infinity, 'trumpet_short']] },
+		horn: { staccato: [[63, 'horn_short'], [Infinity, null]] },
+	};
+
 	const dbToGain = (db) => Math.pow(10, (db || 0) / 20);
 
 	// 音源を1つ登録する。data は manifest.json の楽器の項目に、audio（ファイル名 → { L, R }。R はモノラルなら無し）を足したもの
@@ -26,7 +59,7 @@
 			const n = a.L.length;
 			const loop = s.loop ? { startSample: Math.max(0, s.loop.startSample), endSample: Math.min(n, s.loop.endSample) } : null;
 			return {
-				file: s.file, rootNote: s.rootNote, tuneCents: s.tuneCents || 0,
+				file: s.file, rootNote: s.rootNote === undefined ? PAD_NOTE : s.rootNote, tuneCents: s.tuneCents || 0,
 				minNote: s.minNote, maxNote: s.maxNote,
 				minVelocity: s.minVelocity === undefined ? 1 : s.minVelocity, maxVelocity: s.maxVelocity === undefined ? 127 : s.maxVelocity,
 				take: s.take || 1, gainDb: s.gainDb || 0,
@@ -57,24 +90,71 @@
 	// 強さ 0～1 を MIDI の 1～127 に直す
 	function toVelocity(vel) { return Math.max(1, Math.min(127, Math.round((Number.isFinite(vel) ? vel : 1) * 127))); }
 
-	// zones から、強さに合うものを選ぶ。別テイク（take）が複数あれば種 seed で選ぶ（同じ種なら同じテイク）
-	function pickByVelocity(zones, vel, seed) {
+	// zones から、強さに合うものを選ぶ。別テイク（take）が複数あれば種 seed で選ぶ（同じ種なら同じテイク）。
+	// avoid（file）があれば、ほかのテイクがあるかぎりそれを選ばない（同じ音が続かないように）
+	function pickByVelocity(zones, vel, seed, avoid) {
 		if (!zones.length) return null;
 		const v = toVelocity(vel);
 		const far = (z) => (v < z.minVelocity ? z.minVelocity - v : v > z.maxVelocity ? v - z.maxVelocity : 0);
 		const near = Math.min(...zones.map(far));  // ふつうは 0。すき間があれば一番近い強さ
-		const hit = zones.filter((z) => far(z) === near).sort((a, b) => a.take - b.take);
+		let hit = zones.filter((z) => far(z) === near).sort((a, b) => a.take - b.take);
+		if (avoid && hit.length > 1) hit = hit.filter((z) => z.file !== avoid);
 		return hit[hit.length > 1 ? mix(seed >>> 0) % hit.length : 0];
 	}
 
 	// 音の高さ midi・強さ vel（0～1）・種 seed に合うサンプル。音源が無い、音域から3半音より外なら null（合成で鳴らす）
-	function pickSample(id, midi, vel, seed) {
+	function pickSample(id, midi, vel, seed, avoid) {
 		const inst = instruments.get(id);
 		if (!inst || !inst.zones.length || !Number.isFinite(midi)) return null;
 		const [lo, hi] = inst.range;
 		if (midi < lo - RANGE_MARGIN || midi > hi + RANGE_MARGIN) return null;
 		const n = Math.round(Math.max(lo, Math.min(hi, midi)));
-		return pickByVelocity(inst.zones.filter((z) => n >= z.minNote && n <= z.maxNote), vel, seed);
+		return pickByVelocity(inst.zones.filter((z) => n >= z.minNote && n <= z.maxNote), vel, seed, avoid);
+	}
+
+	const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
+	const byNote = (m, midi) => (Array.isArray(m) ? m.find(([hi]) => midi <= hi)[1] : m);
+	// 楽器 instId の高さ midi を奏法 artic で鳴らす音源ID。sampleId（パートの指定）→ 奏法の表 → 対応表の順。対応が無ければ null（合成のまま）
+	function resolve(instId, midi, artic, sampleId) {
+		if (sampleId) return sampleId;
+		const a = artic && own(ARTIC_MAP, instId);
+		return (a && byNote(own(a, artic), midi)) || byNote(own(SAMPLE_MAP, instId), midi);
+	}
+	// 1音に使うサンプルを探す。{ id, zone } か、合成で鳴らす理由 { id, zone: null, reason } を返す
+	//   reason：noMap（対応する音源が無い楽器）／notReady（読み込んでいない・読めない）／range（音域の外）
+	function find(instId, midi, vel, seed, artic, sampleId) {
+		const id = resolve(instId, midi, artic, sampleId);
+		if (!id) return { id: null, zone: null, reason: 'noMap' };
+		if (!isReady(id)) return { id, zone: null, reason: 'notReady' };
+		const zone = pickSample(id, midi, vel, seed);
+		return zone ? { id, zone } : { id, zone: null, reason: 'range' };
+	}
+	// キット kitId の番号 index の音源ID。合成のままのキットは null
+	function resolveDrum(kitId, index) { return Object.prototype.hasOwnProperty.call(DRUM_MAP, kitId) ? DRUM_MAP[kitId](index) : null; }
+	// ドラムの1打に使うサンプルを探す。戻り値は find と同じ形に、midi（鳴らす高さ）と choke（同じ名前の音どうしは、新しい音が前の音を止める）を足したもの。
+	// midi は高さのある音源（ティンパニ）で鳴らす高さ
+	function findDrum(kitId, index, vel, seed, avoid, midi) {
+		const id = resolveDrum(kitId, index);
+		if (!id) return { id: null, zone: null, reason: 'noMap' };
+		if (!isReady(id)) return { id, zone: null, reason: 'notReady' };
+		const pad = instruments.get(id).pads.find((p) => p.drumNumber === index);
+		const zone = pad ? pickByVelocity(pad.samples, vel, seed, avoid) : pickSample(id, midi, vel, seed, avoid);
+		return zone ? { id, zone, midi: pad ? PAD_NOTE : midi, choke: (pad && pad.chokeGroup) || null } : { id, zone: null, reason: 'range' };
+	}
+	// パートをサンプルで鳴らすか（パートの sound が曲の sound より先）
+	function usesSample(song, part) { return (part.sound || song.sound) === 'sample'; }
+	// 曲を鳴らすのに読み込む音源ID の一覧（使う高さ・ドラムの番号の分だけ）
+	function neededFor(song) {
+		const ids = new Set();
+		for (const part of song.parts || []) {
+			if (!usesSample(song, part)) continue;
+			const kit = /^kit_/.test(part.instrument);
+			for (const n of part.notes || []) {
+				const id = kit ? resolveDrum(part.instrument, n.p) : resolve(part.instrument, n.p, part.params && part.params.artic, part.sampleId);
+				if (id) ids.add(id);
+			}
+		}
+		return [...ids];
 	}
 
 	// 1チャンネル分を、読む速さ ratio で読む関数を作る（1回呼ぶごとに1サンプル進む）。間の値は4点で補間する。
@@ -103,11 +183,11 @@
 		};
 	}
 
+	function speedOf(zone, midi) { return Math.pow(2, (midi - zone.rootNote + zone.tuneCents / 100) / 12); }  // 読む速さ（1＝録音のまま）
 	// サンプル zone を高さ freq（Hz）で鳴らす声 { L, R }。L・R は renderEnv の voice と同じ形の関数で、左右を別々に読む。
 	// モノラルのサンプルは R が null。音量（楽器 ＋ 音の gainDb）も掛けてある
 	function voice(zone, freq) {
-		const midi = 69 + 12 * Math.log2(freq / 440);
-		const ratio = Math.pow(2, (midi - zone.rootNote + zone.tuneCents / 100) / 12);
+		const ratio = speedOf(zone, 69 + 12 * Math.log2(freq / 440));
 		return { L: reader(zone.L, ratio, zone.loop, zone.gain), R: zone.R ? reader(zone.R, ratio, zone.loop, zone.gain) : null };
 	}
 
@@ -135,6 +215,15 @@
 	}
 
 	let manifest = null;  // { root, map }
+	// manifest.json の、音源ID id の項目（無ければ undefined）
+	function manifestInfo(id, root) {
+		const fs = nodeRequire('fs'), path = nodeRequire('path'), dir = root || path.join(__dirname, '音源');
+		if (!manifest || manifest.root !== dir) {
+			const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+			manifest = { root: dir, map: new Map(m.instruments.map((x) => [x.id, x])) };
+		}
+		return manifest.map.get(id);
+	}
 	// 音源ID の一覧 ids を読んで登録する（もう読んだものは読み直さない）。読めなかった [{ id, reason }] を返す。root は音源フォルダー（既定は このファイルの隣の 音源/）
 	function loadWav(ids, root) {
 		if (!nodeRequire) throw new Error('loadWav は Node.js 専用です');
@@ -144,11 +233,7 @@
 		for (const id of new Set(ids)) {
 			if (isReady(id)) continue;
 			try {
-				if (!manifest || manifest.root !== dir) {
-					const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-					manifest = { root: dir, map: new Map(m.instruments.map((x) => [x.id, x])) };
-				}
-				const info = manifest.map.get(id);
+				const info = manifestInfo(id, dir);
 				if (!info) throw new Error('manifest.json にない音源ID です');
 				const audio = {};
 				for (const s of info.samples || info.pads.flatMap((p) => p.samples)) {
@@ -162,5 +247,5 @@
 		return failed;
 	}
 
-	return { SR, RANGE_MARGIN, register, unregister, isReady, getInstrument, toVelocity, pickSample, voice, loadWav };
+	return { SR, RANGE_MARGIN, SAMPLE_MAP, ARTIC_MAP, DRUM_MAP, resolve, find, resolveDrum, findDrum, speedOf, usesSample, neededFor, register, unregister, isReady, getInstrument, toVelocity, pickSample, voice, loadWav, manifestInfo };
 });

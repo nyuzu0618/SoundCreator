@@ -6,6 +6,9 @@
  *       例）node render_cli.js generate basic_calm 101 bgm_title 曲データ ..\TypingGame\Assets\Sound
  *   node render_cli.js render <曲データ.json> <出力.wav>   … 曲データは v2 の形（version 1 は読み込めない）
  *       kind が introLoop なら <出力>_intro.wav と <出力>_loop.wav の2つを書き出す（jingle は余韻が消えるまで）
+ *   generate・render（hurry も）に --sound sample を付けると、録音した生楽器の音（音源/wav/ の WAV）で鳴らす。--sound synth なら合成。
+ *       generate の曲データにも sound が入る。省くと曲データの sound のまま。WAV が無い音源・音域の外は合成で鳴らし、その数を表示する
+ *       例）node render_cli.js render 曲.json 曲_sample.wav --sound sample
  *   node render_cli.js hurry <曲データ.json> <出力.wav> [倍率]  … 急げ版（テンポ×倍率。1.1～1.5、既定 1.25）
  *   node render_cli.js se <種類|all> <シード> <WAVの保存先フォルダ> [重要度] [変化版の数] [--json]
  *       効果音のおまかせ生成（sfx.js の generate）。種類は jump coin shot explosion powerup hurt select decide cancel error
@@ -49,7 +52,26 @@ function writeWav(file, r) {
 	fs.writeFileSync(file, E.toWav(r.left, r.right));
 }
 
+// 曲で使うサンプル音源を読んでおく。読めないものは知らせて、合成で鳴らす
+function loadSamples(song) {
+	const failed = E.Samples.loadWav(E.Samples.neededFor(song));
+	if (failed.length) {
+		console.log(`音源の WAV を読めないので、合成で鳴らします：${failed.map((f) => f.id).join(', ')}`);
+		console.log(`  理由：${failed[0].reason}`);
+	}
+}
+// サンプルのはずが合成で鳴らした音符の数
+const REASONS = { noMap: '対応する音源なし', notReady: '音源を読めない', range: '音域の外' };
+function showFallback(song, r) {
+	if (!r.fallback.notes) return;
+	console.log(`合成に替えた音符 ${r.fallback.notes}：` + song.parts.filter((p) => r.fallback.parts[p.id])
+		.map((p) => `${p.name} ${Object.entries(r.fallback.parts[p.id]).map(([why, n]) => `${n}（${REASONS[why]}）`).join('・')}`).join(' / '));
+}
+
 const [cmd, ...args] = process.argv.slice(2);
+const soundAt = args.indexOf('--sound');
+const soundOpt = soundAt >= 0 ? args.splice(soundAt, 2)[1] : undefined;
+if (soundAt >= 0 && !E.Engine.SOUNDS.includes(soundOpt)) throw new Error('--sound は ' + E.Engine.SOUNDS.join(' / ') + ' です');
 if (cmd === 'generate') {
 	const [id, seed, file, songDir, wavDir, opt] = args;
 	const bright = opt === 'bright';
@@ -57,10 +79,13 @@ if (cmd === 'generate') {
 	if (!st) throw new Error('スタイルIDが違います: ' + E.STYLES.map((x) => x.id).join(', '));
 	if (!file || !songDir || !wavDir) throw new Error('使い方：generate <スタイルID> <シード> <ファイル名> <曲データの保存先> <WAVの保存先> [bright]');
 	const song = E.generate({ style: id, seed: Number(seed), bars: 16, bright, name: st.label + (bright && st.bright ? '（明るめ）' : '') });
+	if (soundOpt) song.sound = soundOpt;
 	fs.mkdirSync(songDir, { recursive: true });
 	fs.writeFileSync(path.join(songDir, file + '.json'), JSON.stringify(song, null, 1));
+	loadSamples(song);
 	const r = E.render(song);
 	stats(file, r);
+	showFallback(song, r);
 	writeWav(path.join(wavDir, file + '.wav'), r);
 }
 else if (cmd === 'render' || cmd === 'hurry') {
@@ -69,6 +94,8 @@ else if (cmd === 'render' || cmd === 'hurry') {
 	const errs = E.validateSong(raw);
 	if (errs.length) throw new Error(path.basename(songFile) + ' を読み込めません：' + errs.join(' / '));
 	const song = E.normalizeSong(raw);
+	if (soundOpt) song.sound = soundOpt;
+	loadSamples(song);
 	const r = cmd === 'hurry' ? E.renderHurry(song, rate === undefined ? undefined : Number(rate)) : E.render(song);
 	const name = path.basename(songFile) + (cmd === 'hurry' ? '（急げ版）' : '');
 	if (song.kind === 'introLoop' && r.intro) {
@@ -82,6 +109,7 @@ else if (cmd === 'render' || cmd === 'hurry') {
 		stats(name, r);
 		writeWav(out, r);
 	}
+	showFallback(song, r);
 }
 function parseSeeds(seedArg) {
 	const seeds = [];

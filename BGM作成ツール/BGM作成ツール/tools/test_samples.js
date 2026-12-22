@@ -11,6 +11,7 @@ const path = require('path');
 const vm = require('vm');
 const I = require('../instruments.js');
 const S = require('../samples.js');
+const E = require('../engine.js');
 const SR = I.SR;
 const FILE = path.join(__dirname, '..', 'samples.js');
 const CENTS = 5;           // 高さのずれの許容（セント）
@@ -155,6 +156,197 @@ function run() {
 			t(`減る音（${d}半音）は終わりで止まる`, finite(b) && maxAbs(b.slice(end + 2)) === 0 && maxAbs(b.slice(end - 5, end + 2)) < 0.05);
 		}
 
+		// ⑩ 対応表（spec_detail §18）：[合成の楽器ID, 高さ, 音源ID]。境目は両側を見る。null は合成のまま
+		const table = [
+			['pianolike', 60, 'piano'], ['piano2', 60, 'piano'], ['marimba', 60, 'marimba'], ['marimba2', 60, 'marimba'],
+			['vibraphone', 60, 'vibraphone'], ['glockenspiel', 80, 'glockenspiel'], ['harp', 60, 'harp'], ['timpani', 45, 'timpani'],
+			['tubularbell', 78, 'tubular_bells'], ['tubularbell', 79, 'tubular_bells_high'], ['guitar', 60, 'guitar_nylon'],
+			['strings', 52, 'cellos'], ['strings', 53, 'violas'], ['strings', 59, 'violas'], ['strings', 60, 'violins'], ['violin', 60, 'violins'], ['cello', 60, 'cellos'],
+			['pizzicato', 35, 'contrabass_pizz'], ['pizzicato', 36, 'cellos_pizz'], ['pizzicato', 54, 'cellos_pizz'], ['pizzicato', 55, 'violins_pizz'],
+			['acousticbass', 40, 'contrabass_pizz'], ['electricbass', 40, 'bass'], ['brass', 55, 'trombone'], ['brass', 56, 'trumpet'],
+			['horn', 63, 'horn'], ['horn', 64, 'trumpet'], ['trombone', 50, 'trombone'], ['tuba', 40, 'tuba'],
+			...['flute', 'clarinet', 'oboe', 'bassoon', 'ocarina', 'recorder'].map((x) => [x, 70, x]), ['sax', 60, 'tenor_sax'], ['organ', 60, 'pipe_organ'],
+			...['epiano', 'synthpad', 'choir', 'choir2', 'organ2', 'synthbass', 'xylophone', 'celesta', 'musicbox', 'panflute', 'koto', 'shamisen', 'banjo',
+				'square', 'pulse25', 'pulse12', 'triangle', 'saw', 'sine', 'pad', 'bell'].map((x) => [x, 60, null]),
+		];
+		for (const [inst, midi, want] of table) t(`対応表 ${inst} ${midi}`, S.resolve(inst, midi) === want, S.resolve(inst, midi));
+		t('対応表に余分な楽器がない', Object.keys(S.SAMPLE_MAP).every((x) => I.getInstrument(x) && table.some(([y, , w]) => y === x && w)));
+		t('sampleId は対応表より先', S.resolve('violin', 60, undefined, 'harpsichord') === 'harpsichord' && S.resolve('square', 60, undefined, 'piano') === 'piano');
+
+		// ⑪ 曲データの sound・sampleId：既定と丸め方・まちがいの検査
+		const song = (sound, parts) => Object.assign({ version: 2, bars: 1, bpm: 120, reverb: { wet: 0 }, parts }, sound ? { sound } : {});
+		const part = (o) => Object.assign({ id: 'a', instrument: 'violin', notes: [{ s: 0, l: 8, p: 69, v: 0.8 }] }, o);
+		const n0 = E.normalizeSong(song(null, [part()])), n1 = E.normalizeSong(song('sample', [part({ sound: 'synth', sampleId: 'piano' })])), n2 = E.normalizeSong(song('x', [part({ sound: 'x', sampleId: 5 })]));
+		t('既定は合成', n0.sound === 'synth' && n0.parts[0].sound === null && n0.parts[0].sampleId === null);
+		t('sound・sampleId が残る', n1.sound === 'sample' && n1.parts[0].sound === 'synth' && n1.parts[0].sampleId === 'piano');
+		t('まちがった値は既定に戻る', n2.sound === 'synth' && n2.parts[0].sound === null && n2.parts[0].sampleId === null);
+		t('検査：正しい曲', [n0, n1].every((x) => !E.validateSong(x).length));
+		t('検査：まちがった値', E.validateSong(song('x', [part({ sound: 'x', sampleId: 5 })])).length === 3);
+
+		// ⑫ 曲で鳴らす：サンプルのパートは test_loop（440Hz のサイン波。66～72）を sampleId で使う
+		const R = (sound, o, songOpt) => E.render(Object.assign(song(sound, [].concat(o).map(part)), songOpt));
+		const eq = (a, b) => same(a.left, b.left) && same(a.right, b.right);
+		const use = { sampleId: 'test_loop' };
+		const syn = R(null, {}), smp = R('sample', use);
+		t('sound が無い曲は sampleId があっても合成', eq(syn, R('synth', use)) && eq(syn, R(null, use)) && syn.fallback.notes === 0);
+		t('サンプルで鳴る', !eq(syn, smp) && smp.fallback.notes === 0 && Math.abs(freqOf(smp.left, 2000, 20000) - 440) < 1);
+		t('同じ曲なら同じ音', eq(smp, R('sample', use)));
+		t('パートの sound が曲より先', eq(R('sample', Object.assign({ sound: 'synth' }, use)), syn) && eq(R('synth', Object.assign({ sound: 'sample' }, use)), smp));
+		// 合成に替わる音：音域の外（66～72 の3半音外まで）・読んでいない音源・対応の無い楽器・ドラム
+		const at2 = (p) => ({ notes: [{ s: 0, l: 8, p, v: 0.8 }] });
+		const far = R('sample', Object.assign(at2(80), use));
+		t('音域の外は合成', eq(far, R('synth', at2(80))) && far.fallback.parts.a.range === 1, JSON.stringify(far.fallback));
+		const none = R('sample', { sampleId: 'test_unknown' });
+		t('読んでいない音源は合成', eq(none, syn) && none.fallback.parts.a.notReady === 1, JSON.stringify(none.fallback));
+		const chip = R('sample', [{ instrument: 'square' }, { id: 'd', role: 'drums', instrument: 'kit_chip', notes: [{ s: 0, p: 0 }, { s: 4, p: 1 }] }, Object.assign({ id: 'b' }, use)]);
+		t('対応の無い楽器とドラムは合成と数える', chip.fallback.notes === 3 && chip.fallback.parts.a.noMap === 1 && chip.fallback.parts.d.noMap === 2 && !chip.fallback.parts.b, JSON.stringify(chip.fallback));
+		for (const kind of ['jingle', 'introLoop']) t(`${kind} でも数える`, R('sample', { sampleId: 'test_unknown', notes: [{ s: 0, l: 4, p: 69 }, { s: 16, l: 4, p: 69 }] }, { kind, bars: 2, introBars: 1 }).fallback.notes === 2);
+		// 表情など：合成と同じ指定が、サンプルの音にも効く（つける前と比べる）
+		const note = (params, vel, d) => {
+			const o = { L: new Float32Array(SR), R: new Float32Array(SR), gain: 1, pan: 0, samples: S, sampleId: 'test_loop' };
+			I.renderNote(o, 0, d || Math.round(0.8 * SR), 69, vel === undefined ? 0.5 : vel, 'violin', params);
+			return o.L;
+		};
+		const lev = (b, from, to) => maxAbs(b.slice(Math.round(from * SR), Math.round(to * SR)));
+		const base = note({});
+		t('強さは音量に効く', Math.abs(lev(note({}, 1), 0.2, 0.7) / lev(base, 0.2, 0.7) - 2) < 0.01);
+		const ex1 = note({ expression: 1 });
+		t('expression で弱い音の音量が上がる', lev(ex1, 0.2, 0.7) > lev(base, 0.2, 0.7) * 1.1);
+		t('録音にない息・弓のノイズは重ねない（noiseLayer を書けば重なる）', Math.abs(lev(ex1, 0.2, 0.3) - lev(ex1, 0.5, 0.7)) < 0.002 && !same(ex1, note({ expression: 1, noiseLayer: 1 })));
+		const ve = note({ velEnd: 1 });
+		t('velEnd で終わりが強くなる', lev(ve, 0.7, 0.8) > lev(ve, 0, 0.1) * 1.6);
+		const ac = note({ accent: 1 }), sw = note({ swell: 0.5 });
+		t('accent で頭が強くなる', lev(ac, 0, 0.05) > lev(ac, 0.5, 0.7) * 1.3);
+		t('swell で膨らむ', lev(sw, 0, 0.05) < lev(sw, 0.6, 0.7) * 0.5);
+		const hu = note({ human: 1 });
+		t('human で高さと音量が少し揺れる', !same(hu, base) && Math.abs(1200 * Math.log2(freqOf(hu, 4000, 30000) / 440)) <= 4.5 && same(hu, note({ human: 1 })));
+		const be = note({ expression: 1, bend: 2, bendTime: 0.3 });
+		t('音程の動き（bend）も効く', freqOf(be, 33000, 35200) < 440 * 0.92, freqOf(be, 33000, 35200).toFixed(1));
+		t('staccato で短くなる', lev(note({ artic: 'staccato' }), 0.5, 0.8) === 0);
+		const st2 = { L: new Float32Array(SR), R: new Float32Array(SR), gain: 1, pan: 0, samples: S, sampleId: 'test_stereo' };
+		I.renderNote(st2, 0, 30000, 69, 0.5, 'violin', { expression: 1, bend: 2, velEnd: 1 });
+		t('ステレオの音も左右別々に動く', finite(st2.L) && finite(st2.R) && Math.abs(freqOf(st2.L, 2000, 15000) - 440) < 1 && Math.abs(freqOf(st2.R, 2000, 15000) - 660) < 1);
+		// 使う音源の一覧：使う高さの分だけ。合成のパート・ドラムは入らない
+		const need = S.neededFor(song('sample', [part({ instrument: 'strings', notes: [{ s: 0, p: 50 }, { s: 1, p: 61 }] }), part({ id: 'b', instrument: 'flute', sound: 'synth' }),
+			part({ id: 'c', instrument: 'cello', params: { artic: 'pizz' }, notes: [{ s: 0, p: 40 }] }), part({ id: 'd', instrument: 'kit_standard', notes: [{ s: 0, p: 0 }, { s: 0, p: 11 }] }), part({ id: 'f', instrument: 'kit_electronic', notes: [{ s: 0, p: 9 }] }), part({ id: 'e', instrument: 'pianolike', sampleId: 'harpsichord' })]));
+		t('neededFor', need.sort().join() === 'cellos,cellos_pizz,drums,harpsichord,timpani,violins', need.join());
+
+		// ⑬ ドラム（04d_05）：番号ごとに違う大きさの一定の音（DC）を登録し、出た値でどの音かを見る。別テイクは少しずつ値を変える
+		const pads = { drums: [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13], percussion: [0, 7, 8, 9] };
+		const padValue = (id, n, take) => (id === 'drums' ? 0.1 : 0.5) + n * 0.02 + take * 0.001;
+		const PAD_LEN = SR;
+		const setDrums = () => {
+			for (const id of Object.keys(pads)) {
+				const audio = {}, list = pads[id].map((n) => ({
+					id: 'p' + n, drumNumber: n, gainDb: 0, chokeGroup: id === 'drums' && (n === 2 || n === 3) ? 'hihat' : undefined,
+					samples: [1, 2, 3].map((take) => { const file = n + '_' + take; audio[file] = { L: new Float32Array(PAD_LEN).fill(padValue(id, n, take)) }; return { file, take, minVelocity: 1, maxVelocity: 127, tuneCents: 0, gainDb: 0 }; }),
+				}));
+				S.register(id, { kind: 'drum', pads: list, audio });
+			}
+			addSine('timpani', { loop: null, n: SR, info: { range: [38, 59] }, zone: { rootNote: 69, minNote: 38, maxNote: 59 } });
+		};
+		setDrums();
+		const drum = (kit, hits, opt) => {
+			const o = Object.assign({ L: new Float32Array(3 * SR), R: new Float32Array(3 * SR), gain: 1, pan: 0, samples: S, fallback: {}, expression: 0 }, opt);
+			if (opt && opt.len) { o.L = new Float32Array(opt.len); o.R = new Float32Array(opt.len); }
+			for (const [at3, n, v] of hits) I.renderDrum(o, at3, kit, n, v === undefined ? 1 : v);
+			return o;
+		};
+		for (const kit of ['kit_standard', 'kit_orchestral']) for (let n = 0; n <= 13; n++) {
+			const o = drum(kit, [[0, n]]), v = o.L[1000], name = `${kit} ${n}`;
+			if (n === 11) {
+				const f = kit === 'kit_standard' ? 95 : 98, got = freqOf(o.L, 1000, 40000);
+				t(name + ' はティンパニ（合成と同じ高さ）', Math.abs(1200 * Math.log2(got / f)) < CENTS, got.toFixed(2) + 'Hz');
+				continue;
+			}
+			const id = n === 9 || (kit === 'kit_orchestral' && (n === 0 || n === 7 || n === 8)) ? 'percussion' : 'drums';
+			t(name + ' は ' + id, [1, 2, 3].some((k) => Math.abs(v - padValue(id, n, k)) < 1e-6) && !Object.keys(o.fallback).length, v);
+		}
+		for (const kit of ['kit_chip', 'kit_electronic']) {
+			const hits = Array.from({ length: 14 }, (_, n) => [n * 3000, n]);
+			const a = drum(kit, hits, { rng: I.makeRng(1) }), b = drum(kit, hits, { rng: I.makeRng(1), samples: null });
+			t(kit + ' は合成のまま', same(a.L, b.L) && same(a.R, b.R) && a.fallback.noMap === 14);
+		}
+		// 別テイク：続けて同じ録音を使わない。同じ曲なら同じ順
+		const roll = Array.from({ length: 24 }, (_, i) => [i * 3000, 1, 0.8]);
+		const takeOrder = () => {  // 1打ずつ、前のテイクの記録だけ引き継いで描く
+			const takes2 = {};
+			return roll.map(([s, n, v]) => { drum('kit_standard', [[s, n, v]], { takes: takes2 }); return takes2[n]; });
+		};
+		const order = takeOrder();
+		t('同じ番号が続くとき別テイクになる', order.every((x, i) => !i || x !== order[i - 1]) && new Set(order).size === 3, order.join(' '));
+		t('毎回同じ順になる', order.join() === takeOrder().join());
+		// ハイハット：開（3）の直後の閉（2）で、開が短く消える
+		const F = Math.round(0.02 * SR);
+		const open = (o, i) => Math.abs(o.L[i] - padValue('drums', 3, 2)) < 0.0015, closed = (o, i) => Math.abs(o.L[i] - padValue('drums', 2, 2)) < 0.0015;
+		const hh = drum('kit_standard', [[1000, 3], [9000, 2]]);
+		t('開ハイハットは閉で消える', open(hh, 8999) && closed(hh, 9000 + F) && closed(hh, 40000), [8999, 9000 + F].map((i) => hh.L[i].toFixed(4)).join(' '));
+		t('消えるときに段差がない', Array.from({ length: F }, (_, i) => Math.abs(hh.L[9001 + i] - hh.L[9000 + i])).every((x) => x < 0.001));
+		const rev = drum('kit_standard', [[9000, 2], [1000, 3]]);
+		t('描く順番が逆でも同じ', closed(rev, 9000 + F) && open(rev, 8999) && closed(rev, 40000));
+		const kick = drum('kit_standard', [[1000, 0], [9000, 2]]);
+		t('ほかの音は消えない', kick.L[20000] > padValue('drums', 0, 1) + padValue('drums', 2, 1) - 1e-6);
+		// ループの頭へ回り込む分：終わりの開が、頭の閉（500）で消える
+		const LEN = 60000, lp = drum('kit_standard', [[500, 2], [50000, 3]], { len: LEN });
+		t('回り込んだ開も頭の閉で消える', open(lp, LEN - 1) && open(lp, 499) && closed(lp, 500 + F) && closed(lp, 40000), [499, 500 + F, 40000].map((i) => lp.L[i].toFixed(4)).join(' '));
+		const alone = drum('kit_standard', [[10000, 3]], { len: 20000 });
+		t('開が1つだけなら1周で消える（重なり続けない）', alone.L.every((x, i) => (i >= 10000 && i < 10000 + F) || open(alone, i)));
+		const nowrap = drum('kit_standard', [[50000, 7], [50000, 3]], { len: LEN, wrap: false });
+		t('イントロ・ジングルでは頭に回り込まない', maxAbs(nowrap.L.slice(0, 50000)) === 0 && nowrap.L[LEN - 1] > 0.2);
+		const wrapped = drum('kit_standard', [[50000, 7]], { len: LEN });
+		t('ループでは回り込む', wrapped.L[0] > 0.2);
+		// 曲から：イントロの終わりの長い音がイントロの頭に出ない。synth は今までどおり
+		const dSong = (sound) => E.render(song(sound, [part({ id: 'd', role: 'drums', instrument: 'kit_standard', notes: [{ s: 15, p: 7 }] })].map((x) => Object.assign(x, { reverbSend: 0 })))), introSong = E.render(Object.assign(song('sample', [part({ id: 'd', role: 'drums', instrument: 'kit_standard', notes: [{ s: 15, p: 7 }] })]), { kind: 'introLoop', bars: 2, introBars: 1, bpm: 300 }));
+		t('イントロの頭に余韻が混ざらない', maxAbs(introSong.intro.left.slice(0, 1000)) === 0 && maxAbs(introSong.intro.left) > 0.1);
+		t('ループの頭には回り込む', maxAbs(dSong('sample').left.slice(0, 1000)) > 0.1 && dSong('sample').fallback.notes === 0);
+		const weak = drum('kit_standard', [[0, 0, 0.3]], { expression: 1 }), weak0 = drum('kit_standard', [[0, 0, 0.3]]);
+		t('ドラムにも強さと expression が効く', Math.abs(weak0.L[1000] / padValue('drums', 0, 2) - 0.3) < 0.01 && weak.L[1000] > weak0.L[1000] * 1.2);
+		for (const id of ['drums', 'percussion', 'timpani']) S.unregister(id);
+		t('音源を読んでいないドラムは合成', drum('kit_standard', [[0, 0], [0, 9], [0, 11]]).fallback.notReady === 3 && same(drum('kit_standard', [[0, 0]]).L, drum('kit_standard', [[0, 0]], { samples: null }).L));
+
+		// ⑭ 奏法（04d_06）：[楽器, 奏法, 高さ, 音源ID, 録音された奏法か]
+		const artics = [];
+		for (const inst of ['strings', 'violin', 'cello']) {
+			artics.push([inst, 'staccato', 54, 'cellos_spiccato', true], [inst, 'staccato', 55, 'violins_spiccato', true], [inst, 'tremolo', 54, 'cellos_tremolo', true], [inst, 'tremolo', 55, 'violins_tremolo', true],
+				[inst, 'pizz', 35, 'contrabass_pizz', true], [inst, 'pizz', 36, 'cellos_pizz', true], [inst, 'pizz', 54, 'cellos_pizz', true], [inst, 'pizz', 55, 'violins_pizz', true]);
+		}
+		artics.push(['brass', 'staccato', 56, 'trumpet_short', true], ['brass', 'staccato', 55, 'trombone', false], ['brass', 'tremolo', 60, 'trumpet', false], ['brass', 'pizz', 60, 'trumpet', false],
+			['horn', 'staccato', 63, 'horn_short', true], ['horn', 'staccato', 64, 'trumpet', false], ['horn', 'tremolo', 60, 'horn', false], ['horn', 'pizz', 60, 'horn', false],
+			['flute', 'staccato', 70, 'flute', false], ['pianolike', 'staccato', 60, 'piano', false], ['pizzicato', 'staccato', 60, 'violins_pizz', false], ['xylophone', 'staccato', 60, null, false]);
+		// 鳴らして確かめる：名前と奏法だけ本物と同じにした、一定の音（値 1）を登録する。計算が重なれば、短くなる・揺れる
+		const flat = new Float32Array(SR).fill(1), fakes = new Set();
+		for (const [, artic, , id, rec] of artics) if (id && !fakes.has(id)) {
+			fakes.add(id); ids.push(id);
+			S.register(id, { kind: 'sustain', articulation: rec ? artic : 'sustain', release: 0.1, range: [0, 127], samples: [{ file: 'f', rootNote: 60, minNote: 0, maxNote: 127, loop: { startSample: 100, endSample: SR } }], audio: { f: { L: flat } } });
+		}
+		const artNote = (inst, artic, midi, extra) => {
+			const o = Object.assign({ L: new Float32Array(SR), R: new Float32Array(SR), gain: 1, pan: 0, samples: S, fallback: {} }, extra);
+			I.renderNote(o, 0, SR / 2, midi, 1, inst, { artic });
+			return o;
+		};
+		const steady = (b) => b.slice(200, 20000).every((x) => Math.abs(x - 1) < 1e-4);
+		for (const [inst, artic, midi, want, rec] of artics) {
+			const name = `${inst} ${artic} ${midi}`;
+			t(name + ' の音源', S.resolve(inst, midi, artic) === want, S.resolve(inst, midi, artic));
+			if (!want) continue;
+			const b = artNote(inst, artic, midi).L;
+			if (rec) t(name + ' は計算を重ねない', steady(b));
+			else if (artic === 'tremolo') t(name + ' は今の計算で揺れる', !steady(b) && maxAbs(b.slice(12000, 20000)) > 0.9 && Math.min(...b.slice(200, 20000)) < 0.6);
+			else t(name + ' は今の計算で短くなる', b[5000] > 0.9 && maxAbs(b.slice(14000)) === 0);
+		}
+		// sampleId は奏法の表より先。sampleId で選んだ音源が同じ奏法の録音なら、計算は重ねない
+		t('sampleId は奏法の表より先', S.resolve('violin', 60, 'staccato', 'flute') === 'flute' && maxAbs(artNote('violin', 'staccato', 60, { sampleId: 'flute' }).L.slice(14000)) === 0);
+		t('sampleId が同じ奏法の録音なら重ねない', steady(artNote('flute', 'staccato', 60, { sampleId: 'violins_spiccato' }).L));
+		// 奏法の音源を読んでいなければ、その奏法の合成で鳴る
+		S.unregister('violins_spiccato'); S.unregister('violins_pizz');
+		for (const a of ['staccato', 'pizz']) {
+			const o = artNote('violin', a, 60);
+			t(a + ' の音源が無ければ合成の奏法', same(o.L, artNote('violin', a, 60, { samples: null }).L) && o.fallback.notReady === 1);
+		}
+		const needA = S.neededFor(song('sample', [part({ instrument: 'strings', params: { artic: 'staccato' }, notes: [{ s: 0, p: 50 }, { s: 1, p: 61 }] })]));
+		t('neededFor は奏法の音源を挙げる', needA.sort().join() === 'cellos_spiccato,violins_spiccato', needA.join());
+		for (const id of fakes) S.unregister(id);
+
 		// ⑨ 本物の WAV：使う音源ID の分だけ読む
 		const wavDir = path.join(__dirname, '..', '音源', 'wav');
 		const unknown = S.loadWav(['test_unknown']);
@@ -166,6 +358,10 @@ function run() {
 			t('頼んでいない音源は読まない', !S.isReady('piano') && !S.isReady('cellos'));
 			t('ステレオとモノラル', !!S.getInstrument('violins').zones[0].R && !S.getInstrument('bass').zones[0].R);
 			t('ドラムの番号ごとの音を読める', S.getInstrument('drums').pads.length > 10 && S.getInstrument('drums').pads.every((p) => p.samples.length && p.samples.every((x) => x.L.length)));
+			const v = E.render(song('sample', [part()]));
+			t('曲から本物の音を鳴らせる', v.fallback.notes === 0 && !eq(v, syn) && finite(v.left) && v.peak > 0.5);
+			const realArt = { staccato: ['violins_spiccato', 'cellos_spiccato', 'trumpet_short', 'horn_short'], tremolo: ['violins_tremolo', 'cellos_tremolo'] };
+			for (const a of Object.keys(realArt)) for (const id of realArt[a]) t(`${id} の録音の奏法は ${a}`, S.manifestInfo(id).articulation === a);
 			for (const [id, midi, sec] of [['violins', 69, 8], ['bass', 40, 8]]) {
 				const b = play(S.voice(S.pickSample(id, midi, 0.8, 1), I.midiToFreq(midi)), sec, { dur: sec - 0.5 });
 				const tail = maxAbs(b.L.slice(Math.round(6 * SR), Math.round(7 * SR)));
@@ -173,7 +369,7 @@ function run() {
 			}
 		}
 		console.log(`   ループのずれ ${Math.max(...errs).toExponential(1)}　高さのずれ 最大 ${Math.max(...cents).toFixed(2)}セント`);
-	} finally { for (const id of [...ids, 'violins', 'bass', 'drums']) S.unregister(id); }
+	} finally { for (const id of [...ids, 'violins', 'bass', 'drums', 'percussion', 'timpani']) S.unregister(id); }
 	console.log(`${ok ? 'OK' : 'NG'} サンプル再生部: ${count}項目`);
 	return ok;
 }

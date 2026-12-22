@@ -7,20 +7,20 @@
  * 1ステップ = 16分音符。1小節のステップ数は拍子で変わる（4/4 は 16、3/4・6/8 は 12）
  */
 /*
- * ファイルの分け方（読み込み順）：instruments.js → composer.js → styles.js → sfx.js → engine.js
+ * ファイルの分け方（読み込み順）：instruments.js → composer.js → styles.js → sfx.js → samples.js → engine.js
  *   ブラウザ：<script> を順に並べると、全部が名前空間 BgmEngine にぶら下がる
  *   Node   ：require('./engine.js') だけで全部使える（ほかのファイルは engine.js が読む）
  * engine.js は曲の書き出し（ミックス・WAV）と、公開 API のまとめを受け持つ。
  */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) {
-		module.exports = factory(require('./instruments.js'), require('./composer.js'), require('./styles.js'), require('./sfx.js'));
+		module.exports = factory(require('./instruments.js'), require('./composer.js'), require('./styles.js'), require('./sfx.js'), require('./samples.js'));
 	}
 	else {
 		const ns = root.BgmEngine = root.BgmEngine || {};
-		Object.assign(ns, factory(ns.Instruments, ns.Composer, ns.Styles, ns.Sfx));
+		Object.assign(ns, factory(ns.Instruments, ns.Composer, ns.Styles, ns.Sfx, ns.Samples));
 	}
-})(typeof self !== 'undefined' ? self : this, function (Instruments, Composer, Styles, Sfx) {
+})(typeof self !== 'undefined' ? self : this, function (Instruments, Composer, Styles, Sfx, Samples) {
 	'use strict';
 
 	const { SR, makeRng, WAVES, ENVS, DRUM_NAMES, midiToFreq, renderNote, renderDrum, KIT_IDS, kitNames, Reverb } = Instruments;
@@ -30,6 +30,11 @@
 	const SONG_VERSION = 2;
 	const OLD_FORMAT_MESSAGE = '古い形式なので読み込めません';
 	const SONG_KINDS = ['loop', 'jingle', 'introLoop'];
+	const SOUNDS = ['synth', 'sample'];  // 音源：合成／サンプル（spec_detail §18）
+	// samples.js を読んでいないときの代わり（全部、合成で鳴らす）
+	const notReady = () => ({ id: null, zone: null, reason: 'notReady' });
+	const NO_SAMPLES = { find: notReady, findDrum: notReady, usesSample: (song, part) => (part.sound || song.sound) === 'sample' };
+	const SampleSource = Samples || NO_SAMPLES;
 	const METERS = {};  // 拍子ID → Composer.meterInfo（stepsPerBar・stepsPerBeat・beatsPerBar・strong）
 	for (const id of Composer.METER_IDS) METERS[id] = Composer.meterInfo(id);
 	const MAX_PARTS = 8;
@@ -42,7 +47,7 @@
 	const isKit = (id) => Object.prototype.hasOwnProperty.call(KITS, id);
 	const DEFAULT_SONG = {
 		name: '名前なし', kind: 'loop', bpm: 120, meter: '4/4', swing: 0, bars: 16, beats: null, introBars: 0, master: 0.9,
-		reverb: { size: 0.5, damp: 0.5, wet: 0.25 }, expression: 0, cresc: [], gen: null,
+		reverb: { size: 0.5, damp: 0.5, wet: 0.25 }, expression: 0, sound: 'synth', cresc: [], gen: null,
 	};
 	const DEFAULT_PART = { volume: 0.5, pan: 0, reverbSend: 0, level: 1 };
 	// 役割ごとのリバーブの送り量の既定値（spec_detail §11）。曲データに reverbSend が無いときに使う
@@ -94,6 +99,7 @@
 		s.introBars = s.kind === 'introLoop' ? clamp(Math.round(num(s.introBars, 0)), 0, s.bars - 1) : 0;
 		s.master = clamp(num(s.master, d.master), 0, 2);
 		s.expression = clamp(num(s.expression, d.expression), 0, 1);  // 表情の強さ（04c_02）。無い曲は 0＝今までと同じ音
+		s.sound = SOUNDS.includes(s.sound) ? s.sound : d.sound;  // 音源（04d_04）。無い曲は合成＝今までと同じ音
 		const rv = s.reverb && typeof s.reverb === 'object' ? s.reverb : {};
 		s.reverb = { size: clamp(num(rv.size, d.reverb.size), 0, 1), damp: clamp(num(rv.damp, d.reverb.damp), 0, 1), wet: clamp(num(rv.wet, d.reverb.wet), 0, 1) };
 		// 強さの変化（04c_03）：[{ from, to（小節。from〜to の間）, a, b（from での倍率 → to での倍率。範囲の外は 1）, parts（id か役割の配列。無ければ全パート）}]
@@ -115,6 +121,7 @@
 				});
 			return {
 				id, role, name: typeof p.name === 'string' && p.name ? p.name : (Composer.TRACK_NAMES[role] || id), instrument,
+				sound: SOUNDS.includes(p.sound) ? p.sound : null, sampleId: typeof p.sampleId === 'string' && p.sampleId ? p.sampleId : null,  // null＝曲と同じ・対応表どおり
 				params: p.params && typeof p.params === 'object' ? p.params : {},
 				volume: clamp(num(p.volume, DEFAULT_PART.volume), 0, 1), pan: clamp(num(p.pan, DEFAULT_PART.pan), -1, 1),
 				reverbSend: clamp(num(p.reverbSend, num(REVERB_SENDS[role], DEFAULT_PART.reverbSend)), 0, 1),
@@ -135,6 +142,7 @@
 		if (song.meter !== undefined && !METERS[song.meter]) errs.push(`拍子「${song.meter}」は使えません（${Object.keys(METERS).join(' / ')}）`);
 		if (song.bpm !== undefined && !(num(song.bpm, 0) >= BPM_RANGE[0] && song.bpm <= BPM_RANGE[1])) errs.push(`テンポは ${BPM_RANGE[0]}～${BPM_RANGE[1]} です`);
 		if (song.bars !== undefined && !(num(song.bars, 0) >= 1 && song.bars <= MAX_BARS)) errs.push(`小節数は 1～${MAX_BARS} です`);
+		if (song.sound !== undefined && !SOUNDS.includes(song.sound)) errs.push(`音源（sound）「${song.sound}」は使えません（${SOUNDS.join(' / ')}）`);
 		if (!Array.isArray(song.parts)) { errs.push('パート（parts）がありません'); return errs; }
 		if (song.parts.length === 0) errs.push('パートが1つもありません');
 		if (song.parts.length > MAX_PARTS) errs.push(`パートは最大${MAX_PARTS}つです（今は${song.parts.length}）`);
@@ -148,6 +156,8 @@
 			}
 			const inst = p.instrument;
 			if (inst !== undefined && !INSTRUMENT_IDS.includes(inst) && !isKit(inst)) errs.push(`${label}：楽器ID「${inst}」はまだ使えません`);
+			if (p.sound !== undefined && p.sound !== null && !SOUNDS.includes(p.sound)) errs.push(`${label}：音源（sound）「${p.sound}」は使えません（${SOUNDS.join(' / ')}）`);
+			if (p.sampleId !== undefined && p.sampleId !== null && (typeof p.sampleId !== 'string' || !p.sampleId)) errs.push(`${label}：sampleId は音源ID の文字列です`);
 			if (p.notes !== undefined && !Array.isArray(p.notes)) { errs.push(label + '：notes が配列ではありません'); return; }
 			const kit = isKit(inst) ? KITS[inst] : null;
 			let bad = 0, outKit = 0;
@@ -190,7 +200,8 @@
 	// wrap が真なら長さぴったりの輪として描く（余韻と響きを頭に回り込ませる）。
 	// 偽なら tail サンプルだけ後ろに余白を取り、回り込ませない（音は区間の終わりで切る）。
 	// 乾いた音（left/right）と、リバーブへ送る音（sendL/sendR）に分けて足し、最後に響きを混ぜる（docs/sequence/bgm_export.puml）
-	function mixSection(song, playing, fromStep, toStep, wrap, tail) {
+	// サンプルのパートで合成に替えた音は fb（パートの id → { 理由: 数 }）に数える
+	function mixSection(song, playing, fromStep, toStep, wrap, tail, fb) {
 		const ss = stepSamples(song);
 		const off = Math.round(fromStep * ss);
 		const N = Math.round(toStep * ss) - off;
@@ -209,6 +220,10 @@
 			const kit = isKit(tr.instrument) ? KITS[tr.instrument] : null;
 			const exprParams = song.expression ? Object.assign({ expression: song.expression }, tr.params) : tr.params;  // パートの params に expression があればそちらが先
 			const out = { L: outL, R: outR, gain: tr.volume, pan: tr.pan, rng: noise, expression: song.expression || 0 };  // 楽器へ渡す出力先（パートの音量・左右・ドラムのノイズ）
+			if (SampleSource.usesSample(song, tr)) {
+				fb[tr.id] = fb[tr.id] || {};
+				Object.assign(out, { samples: SampleSource, sampleId: tr.sampleId, fallback: fb[tr.id], wrap });  // wrap：長い録音の余韻を頭に回り込ませてよいか（ドラム）
+			}
 			for (const n of tr.notes) {
 				if (n.s < fromStep || n.s >= toStep) continue;
 				const [ns, nl] = swingNote(song, n.s, n.l);  // 再生と書き出しだけ跳ねる（ピアノロールはそのまま）
@@ -272,7 +287,16 @@
 		for (let i = 0; i < a.left.length; i++) { a.left[i] *= k; a.right[i] *= k; }
 	}
 
+	// 合成に替えた数のまとめ：{ notes: 合計, parts: { パートの id: { noMap, notReady, range } } }（理由は samples.js の find。替えていないパートは入れない）
+	function fallbackOf(fb) {
+		const parts = {};
+		let notes = 0;
+		for (const id of Object.keys(fb)) for (const why of Object.keys(fb[id])) { notes += fb[id][why]; parts[id] = fb[id]; }
+		return { notes, parts };
+	}
+
 	// 曲全体を描く。opts は今は使わない（区分03 以降で使う）。kind ごとの戻り値（spec_detail §12）：
+	// どれにも fallback（サンプルのはずが合成で鳴らした音符の数。fallbackOf）が付く
 	//   loop      … { left, right, sampleRate, peak }。余韻と響きを曲の頭に回り込ませる
 	//   jingle    … 同上。回り込ませず、余韻と響きが消えるまで（最大＋4秒）。最後の 10ms で 0 にする
 	//   introLoop … 上に加えて { intro: {left,right}, loop: {left,right} }。left/right は intro と loop をつないだもの（試聴用）。
@@ -285,9 +309,10 @@
 		const playing = song.parts.slice(0, MAX_PARTS).filter((tr) => !(tr.mute || (anySolo && !tr.solo)));
 		const m = song.master === undefined ? 0.9 : song.master;
 		const fade = Math.round(FADE_SEC * SR);
+		const fb = {};
 
 		if (song.kind === 'jingle') {
-			const a = mixSection(song, playing, 0, total, false, Math.round(JINGLE_TAIL_SEC * SR));
+			const a = mixSection(song, playing, 0, total, false, Math.round(JINGLE_TAIL_SEC * SR), fb);
 			const peak = saturate(a, limitedMaster(song, m, a));
 			// 余韻と響きが消えたところで切る（曲の長さより短くはしない）
 			let end = L;
@@ -298,15 +323,15 @@
 			fadeOut(out, fade);
 			const k = peak > 0 ? TARGET_PEAK / peak : 1;
 			scale(out, k);
-			return { left: out.left, right: out.right, sampleRate: SR, peak: peak * k };
+			return { left: out.left, right: out.right, sampleRate: SR, peak: peak * k, fallback: fallbackOf(fb) };
 		}
 
 		if (song.kind === 'introLoop' && song.introBars > 0) {
 			const introSteps = song.introBars * stepsPerBar(song);
-			const ia = mixSection(song, playing, 0, introSteps, false, SR);  // 余白は離した音の余韻が回り込まない長さ（境目より後は捨てる）
+			const ia = mixSection(song, playing, 0, introSteps, false, SR, fb);  // 余白は離した音の余韻が回り込まない長さ（境目より後は捨てる）
 			const iN = ia.left.length - SR;
 			const intro = { left: ia.left.slice(0, iN), right: ia.right.slice(0, iN) };
-			const loop = mixSection(song, playing, introSteps, total, true, 0);
+			const loop = mixSection(song, playing, introSteps, total, true, 0, fb);
 			const mm = limitedMaster(song, m, intro, loop);
 			const peak = Math.max(saturate(intro, mm), saturate(loop, mm));
 			fadeOut(intro, fade);
@@ -315,15 +340,15 @@
 			const left = new Float32Array(L), right = new Float32Array(L);
 			left.set(intro.left); left.set(loop.left, intro.left.length);
 			right.set(intro.right); right.set(loop.right, intro.right.length);
-			return { left, right, intro, loop, sampleRate: SR, peak: peak * k };
+			return { left, right, intro, loop, sampleRate: SR, peak: peak * k, fallback: fallbackOf(fb) };
 		}
 
 		// ループ曲（イントロが 0 小節のイントロ付きループも、イントロが空のループとして扱う）
-		const a = mixSection(song, playing, 0, total, true, 0);
+		const a = mixSection(song, playing, 0, total, true, 0, fb);
 		const peak = saturate(a, limitedMaster(song, m, a));
 		const k = peak > 0 ? TARGET_PEAK / peak : 1;
 		scale(a, k);
-		const r = { left: a.left, right: a.right, sampleRate: SR, peak: peak * k };
+		const r = { left: a.left, right: a.right, sampleRate: SR, peak: peak * k, fallback: fallbackOf(fb) };
 		if (song.kind === 'introLoop') { r.intro = { left: new Float32Array(0), right: new Float32Array(0) }; r.loop = { left: a.left, right: a.right }; }
 		return r;
 	}
@@ -356,13 +381,13 @@
 	}
 
 	const Engine = {
-		TARGET_PEAK, SONG_VERSION, SONG_KINDS, METERS, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS, DEFAULT_SONG, DEFAULT_PART, REVERB_SENDS,
+		TARGET_PEAK, SONG_VERSION, SONG_KINDS, SOUNDS, METERS, MAX_PARTS, MAX_BARS, INSTRUMENT_IDS, KITS, DEFAULT_SONG, DEFAULT_PART, REVERB_SENDS,
 		normalizeSong, validateSong, stepsPerBar, stepSamples, totalSteps, lengthSamples, lengthSeconds, swingNote, render, renderHurry, toWav, HURRY_RATE,
 	};
 
 	// 公開 API（HTML・コマンド版・確認ツールが使う名前）。古い雰囲気（MOODS・PRESETS）は 02_08 で外した
 	return {
-		Instruments, Composer, Styles, Sfx, Engine,
+		Instruments, Composer, Styles, Sfx, Samples, Engine,
 		SR, WAVES, ENVS, DRUM_NAMES,
 		KEY_NAMES: Composer.KEY_NAMES, TRACK_NAMES: Composer.TRACK_NAMES, RANGES: Composer.RANGES,
 		STYLES: Styles.STYLES, getStyle: Styles.getStyle, listStyles: Styles.listStyles, listGenres: Styles.listGenres, GENRE_NAMES: Styles.GENRE_NAMES, SCALES: Composer.SCALES, SCALE_NAMES: Composer.SCALE_NAMES,
