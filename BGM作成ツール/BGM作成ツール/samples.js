@@ -49,10 +49,94 @@
 		horn: { staccato: [[63, 'horn_short'], [Infinity, null]] },
 	};
 
+	// 音量の補正（dB。04d_08）：同じ高さ・強さの合成の音と、音量（RMS）がそろうように足す量。ドラムは番号ごと。測り方は tools/check.js balance、一覧は docs/楽器.md
+	// 音源を読むとき（loadWav・load）に、manifest.json の gainDb に足す
+	const TRIM_DB = {
+		bass: 10.9, bassoon: 18.8, cellos: 19.3, cellos_pizz: 6.4, cellos_spiccato: 12.8, cellos_tremolo: 18.5, clarinet: 20.3, contrabass_pizz: 8.7,
+		drums: { 0: 10.3, 1: 2.9, 2: 0.6, 3: 3.2, 4: 11.3, 5: 11.1, 6: 11.1, 7: 10.4, 8: 12.5, 10: 1.2, 12: 5.7, 13: 0.1 },
+		flute: 20.5, glockenspiel: 17.5, guitar_distortion: 11.2, guitar_nylon: 8.3, harp: 6.7, horn: 15.6, horn_short: 12.7, marimba: 16, oboe: 18.9,
+		ocarina: 21.4,
+		percussion: { 0: 10.1, 7: 11.6, 8: 7.5, 9: 5.6 },
+		piano: 16, pipe_organ: 19.2, recorder: 20.2, tenor_sax: 16.6, timpani: 15.2, trombone: 17.7, trumpet: 17.8, trumpet_short: 15, tuba: 16.1,
+		tubular_bells: 19, tubular_bells_high: 20.3, vibraphone: 19.9, violas: 21.4, violins: 22.5, violins_pizz: 4.4, violins_spiccato: 13.5,
+		violins_tremolo: 19.5,
+		// 対応表に無く、画面で選んだときだけ鳴るもの（近い楽器と比べた。check.js の BALANCE_LIKE）
+		guitar_steel: 8.2, guitar_clean: 7.9, piccolo: 20.8, harpsichord: 16, harmonica: 22.3, kalimba: 17.2, dan_tranh: 8.3,
+	};
+	// 基準（±2dB）に入らない組「楽器（:奏法）>音源ID」と、その理由
+	const BALANCE_NOTES = {
+		'marimba2>marimba': '合成の marimba2 は marimba より約5dB 小さい（スタイルで使う marimba に合わせた）',
+		'strings:staccato>cellos_spiccato': '合成のストリングスは立ち上がりがゆっくりで、スタッカートの短い音では音量が上がりきらない（violin・cello の合成に合わせた）',
+		'strings:staccato>violins_spiccato': '同じ（短い音では合成のストリングスの音量が上がりきらない）',
+	};
+
+	// ------------------------------------------------------------ 音源の一覧とクレジット（04d_09。docs/LICENSE_POLICY.md）
+	// 区分。並びは画面の見出しの順。CC BY の見出しはいつも最後
+	const GROUPS = [{ id: 'cc0', label: 'CC0' }, { id: 'pd', label: 'PD' }, { id: 'original', label: '自作' }, { id: 'ccby', label: 'CC BY' }];
+	// 画面で使える音源：区分 → [音源ID, 名前, 'drum'（パート欄では選べない）]。file:// では manifest.json を読めないのでここに写す（合っているかは test_samples.js が見る）。
+	// CC BY の音源を足すときは addCatalog と同じ形で、credit（表記に要る項目）も書く
+	const catalog = new Map();  // 音源ID → { id, name, displayName, group, drum, credit }
+	const CATALOG = {
+		cc0: [
+			['piano', 'ピアノ'], ['harp', 'ハープ'], ['glockenspiel', 'グロッケン'], ['marimba', 'マリンバ'], ['vibraphone', 'ビブラフォン'], ['violins', 'バイオリン(合奏)'],
+			['cellos', 'チェロ(合奏)'], ['contrabass_pizz', 'コントラバス(ピチカート)'], ['bass', 'エレキベース'], ['flute', 'フルート'], ['clarinet', 'クラリネット'], ['oboe', 'オーボエ'],
+			['horn', 'ホルン'], ['trumpet', 'トランペット'], ['guitar_nylon', 'ナイロンギター'], ['guitar_steel', 'アコースティックギター'], ['guitar_clean', 'エレキギター(クリーン)'],
+			['guitar_distortion', 'エレキギター(歪み)'], ['violins_spiccato', 'バイオリン(短く刻む)'], ['cellos_spiccato', 'チェロ(短く刻む)'], ['violins_pizz', 'バイオリン(ピチカート)'],
+			['violins_tremolo', 'バイオリン(トレモロ)'], ['trombone', 'トロンボーン'], ['tuba', 'チューバ'], ['bassoon', 'ファゴット'], ['piccolo', 'ピッコロ'], ['pipe_organ', 'パイプオルガン'],
+			['harpsichord', 'チェンバロ'], ['tubular_bells', 'チューブラーベル'], ['tenor_sax', 'テナーサックス'], ['ocarina', 'オカリナ'], ['recorder', 'リコーダー'], ['harmonica', 'ハーモニカ'],
+			['kalimba', 'カリンバ'], ['dan_tranh', 'ダン・チャイン(ベトナムの箏)'], ['timpani', 'ティンパニ'], ['violas', 'ビオラ(合奏)'], ['cellos_pizz', 'チェロ(ピチカート)'],
+			['cellos_tremolo', 'チェロ(トレモロ)'], ['trumpet_short', 'トランペット(短い音)'], ['horn_short', 'ホルン(短い音)'], ['drums', 'ドラムセット', 'drum'],
+			['percussion', 'オーケストラ・民族打楽器', 'drum'],
+		],
+		original: [
+			['tubular_bells_high', 'チューブラーベル(高音)'],
+		],
+	};
+	const CREDIT_KEYS = ['author', 'title', 'url', 'license', 'licenseUrl', 'changes'];  // CC BY の表記に必ず要る項目。copyright（著作権表示）と disclaimer（免責への言及）は、あれば書く
+	// 一覧に1つ足す。CC BY は、ID が ccby_ で始まり、credit がそろっていなければ例外
+	function addCatalog(group, id, name, extra) {
+		const g = GROUPS.find((x) => x.id === group), o = extra || {};
+		if (!g) throw new Error(`${id}：区分「${group}」は使えません`);
+		if ((group === 'ccby') !== /^ccby_/.test(id)) throw new Error(`${id}：CC BY の音源だけ、ID を ccby_ で始めます`);
+		if (group === 'ccby') for (const k of CREDIT_KEYS) if (!o.credit || !o.credit[k]) throw new Error(`${id}：クレジットの ${k} がありません`);
+		catalog.set(id, { id, name, displayName: `${name} [${g.label}]`, group, drum: !!o.drum, credit: o.credit || null });
+	}
+	for (const group of Object.keys(CATALOG)) for (const [id, name, drum] of CATALOG[group]) addCatalog(group, id, name, { drum: !!drum });
+	function removeCatalog(id) { catalog.delete(id); }  // 確認用（試験用のデータを消す）
+	function catalogInfo(id) { return catalog.get(id) || null; }
+	// パート欄で選べる音源を区分ごとに：[{ id, label, items }]（空の区分は出さない）
+	function listCatalog() {
+		return GROUPS.map((g) => Object.assign({}, g, { items: [...catalog.values()].filter((x) => x.group === g.id && !x.drum) })).filter((g) => g.items.length);
+	}
+	function isCcBy(id) { return /^ccby_/.test(id) || (!!catalog.get(id) && catalog.get(id).group === 'ccby'); }
+
+	// クレジット画面に必ず載せる表記（LICENSE_POLICY 5章のまま）と、配布元の一覧（manifest.json の credits の写し）
+	const CREDIT_LINE = 'Samples: VCSL and VSCO 2 Community Edition by Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell (https://versilian-studios.com/vsco-community/), Virtuosity Drums by Versilian Studios, Black And Blue Basses, Emilyguitar and Swirly Drums by Karoryfer Samples / D. Smolken, Spanish Classical Guitar by the FreePats project, Acoustic Guitar by Jeff Learman (Discord SFZ GM Bank)';
+	const SOURCES = [
+		{ group: 'cc0', text: 'VCSL by Versilian Studios / Sam Gossner', url: 'https://github.com/sgossner/VCSL', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+		{ group: 'cc0', text: 'VSCO 2 Community Edition by Versilian Studios / Sam Gossner, Ivy Audio / Simon Dalzell', url: 'https://github.com/sgossner/VSCO-2-CE', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+		{ group: 'cc0', text: 'Virtuosity Drums by Versilian Studios', url: 'https://github.com/sfzinstruments/virtuosity_drums', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+		{ group: 'cc0', text: 'Black And Blue Basses by Karoryfer Samples', url: 'https://github.com/sfzinstruments/karoryfer.black-and-blue-basses', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+		{ group: 'cc0', text: 'Emilyguitar by Karoryfer Samples / D. Smolken', url: 'https://github.com/sfzinstruments/karoryfer.emilyguitar', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+		{ group: 'cc0', text: 'Spanish Classical Guitar by FreePats project', url: 'https://github.com/freepats/spanish-classical-guitar', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+		{ group: 'cc0', text: 'Acoustic Guitar (Discord SFZ GM Bank) by Jeff Learman', url: 'https://github.com/sfzinstruments/Discord-SFZ-GM-Bank', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+		{ group: 'cc0', text: 'Swirly Drums by Karoryfer Samples', url: 'https://github.com/sfzinstruments/karoryfer.swirly-drums', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+	];
+	// CC BY の音源の、貼り付け用のクレジット文（items は catalogInfo・creditsFor の形）。CC BY が無ければ空の文字
+	function creditText(items) {
+		const list = items.filter((x) => x.group === 'ccby' && x.credit);
+		if (!list.length) return '';
+		return ['この曲には、次の音源を使っています。', ...list.map(({ credit: c }) => [
+			`・「${c.title}」 ${c.author}`, c.copyright, c.url, `ライセンス：${c.license}（${c.licenseUrl}）`, `加工：${c.changes}`, c.disclaimer,
+		].filter(Boolean).join('\n  '))].join('\n');
+	}
+
 	const dbToGain = (db) => Math.pow(10, (db || 0) / 20);
 
-	// 音源を1つ登録する。data は manifest.json の楽器の項目に、audio（ファイル名 → { L, R }。R はモノラルなら無し）を足したもの
+	// 音源を1つ登録する。data は manifest.json の楽器の項目に、audio（ファイル名 → { L, R }。R はモノラルなら無し）と、
+	// あれば trimDb（TRIM_DB の値。数か、ドラムの番号 → 数）を足したもの
 	function register(id, data) {
+		const trim = data.trimDb || 0, padTrim = (p) => (typeof trim === 'object' && trim[p.drumNumber]) || 0;
 		const zoneOf = (s, extraDb) => {
 			const a = data.audio[s.file];
 			if (!a || !a.L || !a.L.length) throw new Error('音源 ' + id + ' の音がありません: ' + s.file);
@@ -64,7 +148,7 @@
 				minVelocity: s.minVelocity === undefined ? 1 : s.minVelocity, maxVelocity: s.maxVelocity === undefined ? 127 : s.maxVelocity,
 				take: s.take || 1, gainDb: s.gainDb || 0,
 				loop: loop && loop.endSample - loop.startSample > 1 ? loop : null,
-				gain: dbToGain((data.gainDb || 0) + (extraDb || 0) + (s.gainDb || 0)),  // 楽器 ＋（ドラムの番号）＋ 音の音量
+				gain: dbToGain((data.gainDb || 0) + (typeof trim === 'number' ? trim : 0) + (extraDb || 0) + (s.gainDb || 0)),  // 楽器 ＋ 補正 ＋（ドラムの番号）＋ 音の音量
 				L: a.L, R: a.R || null,
 			};
 		};
@@ -72,7 +156,7 @@
 			id, displayName: data.displayName, licenseGroup: data.licenseGroup, kind: data.kind, articulation: data.articulation,
 			gainDb: data.gainDb || 0, release: data.release,
 			zones: (data.samples || []).map((s) => zoneOf(s)),
-			pads: (data.pads || []).map((p) => Object.assign({}, p, { samples: p.samples.map((s) => zoneOf(s, p.gainDb)) })),
+			pads: (data.pads || []).map((p) => Object.assign({}, p, { samples: p.samples.map((s) => zoneOf(s, (p.gainDb || 0) + padTrim(p))) })),
 		};
 		inst.range = data.range ? data.range.slice() : inst.zones.length ? [Math.min(...inst.zones.map((z) => z.minNote)), Math.max(...inst.zones.map((z) => z.maxNote))] : null;
 		instruments.set(id, inst);
@@ -123,7 +207,8 @@
 	function resolve(instId, midi, artic, sampleId) {
 		if (sampleId) return sampleId;
 		const a = artic && own(ARTIC_MAP, instId);
-		return (a && byNote(own(a, artic), midi)) || byNote(own(SAMPLE_MAP, instId), midi);
+		const id = (a && byNote(own(a, artic), midi)) || byNote(own(SAMPLE_MAP, instId), midi);
+		return id && !isCcBy(id) ? id : null;  // CC BY の音源は、人が選んだとき（sampleId）だけ
 	}
 	// 1音に使うサンプルを探す。{ id, zone } か、合成で鳴らす理由 { id, zone: null, reason } を返す
 	//   reason：noMap（対応する音源が無い楽器）／notReady（読み込んでいない・読めない）／range（音域の外）
@@ -160,6 +245,27 @@
 			}
 		}
 		return [...ids];
+	}
+
+	// 曲を書き出した音に入っている音源の一覧 [{ id, displayName, group, credit }]（一覧の順）。消音のパートと、合成に替わった音は数えない。
+	// 音源を読み込んだあと（書き出しの直後）に呼ぶ
+	const MAX_PARTS = 8;  // engine.js の MAX_PARTS（それより後のパートは鳴らない）
+	const DRUM_NOTE = 43;  // ティンパニの番号を調べるときの高さ（合成の 95～98Hz の近く）
+	function creditsFor(song) {
+		const ids = new Set(), parts = song.parts || [], solo = parts.some((p) => p.solo);
+		for (const part of parts.slice(0, MAX_PARTS)) {
+			if (part.mute || (solo && !part.solo) || !usesSample(song, part)) continue;
+			const kit = /^kit_/.test(part.instrument);
+			for (const n of part.notes || []) {
+				const f = kit ? findDrum(part.instrument, n.p, n.v, 0, undefined, DRUM_NOTE) : find(part.instrument, n.p, n.v, 0, part.params && part.params.artic, part.sampleId);
+				if (f.zone) ids.add(f.id);
+			}
+		}
+		const order = [...catalog.keys()], at = (id) => (order.includes(id) ? order.indexOf(id) : order.length);
+		return [...ids].sort((a, b) => at(a) - at(b)).map((id) => {
+			const c = catalogInfo(id), inst = instruments.get(id);
+			return { id, displayName: c ? c.displayName : inst.displayName || id, group: c ? c.group : inst.licenseGroup, credit: c ? c.credit : null };
+		});
 	}
 
 	// 1チャンネル分を、読む速さ ratio で読む関数を作る（1回呼ぶごとに1サンプル進む）。間の値は4点で補間する。
@@ -244,7 +350,7 @@
 					throw new Error(noOgg ? NO_OGG : file + ' を波形にできません');
 				}
 			}));
-			register(id, Object.assign({}, got.info, { audio }));
+			register(id, Object.assign({}, got.info, { audio, trimDb: TRIM_DB[id] }));
 		} finally { received.delete(id); }
 	}
 	// 音源ID の一覧 ids を読んで登録する（もう読んだものは読み直さない）。読めなかった [{ id, reason }] を返す（loadWav と同じ形）。
@@ -313,11 +419,11 @@
 					const f = path.join(dir, 'wav', s.file.replace(/\.ogg$/i, '.wav'));
 					audio[s.file] = decodeWav(fs.readFileSync(f), f);
 				}
-				register(id, Object.assign({}, info, { audio }));
+				register(id, Object.assign({}, info, { audio, trimDb: TRIM_DB[id] }));
 			} catch (e) { failed.push({ id, reason: e.message }); }
 		}
 		return failed;
 	}
 
-	return { SR, RANGE_MARGIN, SAMPLE_MAP, ARTIC_MAP, DRUM_MAP, resolve, find, resolveDrum, findDrum, speedOf, usesSample, neededFor, register, unregister, keepOnly, isReady, getInstrument, toVelocity, pickSample, voice, receive, load, loadWav, manifestInfo };
+	return { SR, RANGE_MARGIN, SAMPLE_MAP, ARTIC_MAP, DRUM_MAP, TRIM_DB, BALANCE_NOTES, GROUPS, SOURCES, CREDIT_LINE, addCatalog, removeCatalog, catalogInfo, listCatalog, isCcBy, creditText, creditsFor, resolve, find, resolveDrum, findDrum, speedOf, usesSample, neededFor, register, unregister, keepOnly, isReady, getInstrument, toVelocity, pickSample, voice, receive, load, loadWav, manifestInfo };
 });

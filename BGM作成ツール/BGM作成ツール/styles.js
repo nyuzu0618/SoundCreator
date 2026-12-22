@@ -1157,7 +1157,7 @@
 	}
 
 	// ------------------------------------------------------------ 場面スタイル
-	// palettes の値は楽器ID、または { instrument, env }。mix は役割ごとの volume・pan・reverbSend（省略は既定値）
+	// palettes の値は楽器ID、または { instrument, env, sampleId }（sampleId は、サンプル音源で鳴らすときの音源ID。04d_08）。mix は役割ごとの volume・pan・reverbSend（省略は既定値）
 	// bright（任意）：「明るめ」の設定 { progressions, scales, bpmAdd, rangeUp（メロディを上げる半音）, palette }
 	const STYLES = [
 		{
@@ -1597,7 +1597,7 @@
 			palettes: {
 				// 生楽器風セット：歪んだギター風＝のこぎり波、シンセベース＝やわらかシンセ（ローパスののこぎり波2本）を短く
 				acoustic: {
-					melody: { instrument: 'saw', env: 'normal' }, chord: 'epiano',
+					melody: { instrument: 'saw', env: 'normal', sampleId: 'guitar_distortion' }, chord: 'epiano',
 					bass: { instrument: 'pad', env: 'short' }, drums: 'kit_electronic',
 				},
 				chip: {
@@ -1661,7 +1661,7 @@
 			],
 			palettes: {
 				acoustic: {
-					melody: { instrument: 'saw', env: 'normal' }, chord: 'epiano', arp: { instrument: 'epiano', env: 'short' },
+					melody: { instrument: 'saw', env: 'normal', sampleId: 'guitar_distortion' }, chord: 'epiano', arp: { instrument: 'epiano', env: 'short' },
 					pad: 'synthpad', bass: { instrument: 'pad', env: 'short' }, drums: 'kit_electronic',
 				},
 				chip: {
@@ -1692,7 +1692,7 @@
 			],
 			palettes: {
 				acoustic: {
-					melody: { instrument: 'saw', env: 'normal' }, chord: { instrument: 'pad', env: 'short' },
+					melody: { instrument: 'saw', env: 'normal', sampleId: 'guitar_distortion' }, chord: { instrument: 'pad', env: 'short' },
 					bass: { instrument: 'pad', env: 'short' }, drums: 'kit_electronic',
 				},
 				chip: {
@@ -1945,7 +1945,7 @@
 			id: 'jg_act_clear', variantOf: 'jg_victory', label: 'アクション/STG：ステージクリア（ジングル）',
 			palettes: {
 				acoustic: {
-					melody: { instrument: 'saw', env: 'normal' }, chord: { instrument: 'pad', env: 'short' },
+					melody: { instrument: 'saw', env: 'normal', sampleId: 'guitar_distortion' }, chord: { instrument: 'pad', env: 'short' },
 					bass: { instrument: 'pad', env: 'short' }, drums: 'kit_electronic',
 				},
 				chip: {

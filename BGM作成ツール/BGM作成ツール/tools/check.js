@@ -20,6 +20,8 @@
  *   node tools/check.js move                                   … 音程の動き（tools/move_check.js）：ビブラートの深さ・しゃくり・ポルタメント・ベンド・漂い
  *   node tools/check.js pitch <楽器ID|all>                      … A4（440Hz）を鳴らして音の高さが ±5セント以内か
  *   node tools/check.js inst <楽器ID|acoustic|all>             … 楽器の試聴（tools/instrument_demo.js）：NaN なし・割れない・最後が無音へ＋音の高さ
+ *   node tools/check.js balance [i/n]                          … サンプルと合成の音量の差（同じ高さ・強さ。±2dB。補正値は samples.js の TRIM_DB）
+ *   node tools/check.js sample <スタイルID|all> [シード] [--out 出力.wav] … スタイルをサンプル音源（sound: 'sample'）で作って調べる。合成に替わった音符も数える
  *   node tools/check.js all                                    … 下の TARGETS をまとめて調べる（all 2/8 のように書くと、8つに分けた2番目だけ。分けて同時に実行すると速い）
  *   node tools/check.js noise                                  … ノイズの層（tools/noise_check.js）：強いほど増える・最大音量を押し上げすぎない・expression 0 で前と同じ
  *   node tools/check.js license [--allow-pending]              … 音源のライセンス（tools/check_licenses.js）：記録・区分・承認。承認待ちは失敗。--allow-pending なら警告だけ
@@ -61,6 +63,9 @@ const TARGETS = [
 	{ type: 'pitch', ids: 'chip' },     // 04_02：チップ系の音の高さ
 	{ type: 'license' }, { type: 'test', file: './test_licenses.js' },  // 04d_02：音源のライセンス（承認待ちは警告だけ。違反は失敗）と、その検査のテスト
 	{ type: 'test', file: './test_samples.js' },  // 04d_03：サンプル音源の再生部（選び方・高さ・ループ・ステレオ）
+	// 04d_08：音量の釣り合いと、生楽器風のある全スタイルをサンプルで（音源/wav/ が無ければ省略）
+	...[1, 2, 3, 4].map((i) => ({ type: 'balance', part: i + '/4' })),
+	...sampleStyles().map((id) => ({ type: 'sample', id, seed: 1 })),
 	{ type: 'test', file: './test_chords.js' },  // 02_03：音階と和音進行
 	// 02_04：拍子とスウィング（sec＝ループの長さの秒数。BPM120・8小節）
 	{ type: 'song', file: path.join(__dirname, 'samples', 'meter_3_4.json'), sec: 12 },
@@ -204,7 +209,7 @@ function checkInstrument(id) {
 function renderSong(song, rate) {
 	const t0 = Date.now();
 	const r = rate === undefined ? E.render(song) : E.renderHurry(song, rate);
-	return { audio: { left: r.left, right: r.right, intro: r.intro, loop: r.loop }, ms: Date.now() - t0 };
+	return { audio: { left: r.left, right: r.right, intro: r.intro, loop: r.loop, fallback: r.fallback }, ms: Date.now() - t0 };
 }
 
 // ------------------------------------------------------------ WAV を読む（16bit PCM）
@@ -409,8 +414,8 @@ function print(name, a, res, ms) {
 	return res.errors.length === 0;
 }
 
-// rate を渡すと急げ版（E.renderHurry）で書き出す
-function checkSong(name, song, out, rate) {
+// rate を渡すと急げ版（E.renderHurry）で書き出す。after は、結果を出したあとに書き出した音を渡して呼ぶ
+function checkSong(name, song, out, rate, after) {
 	const errs = E.validateSong(song);
 	if (errs.length) { console.log(`NG ${name}: 曲データのまちがい：${errs.join(' / ')}`); return false; }
 	const { audio, ms } = renderSong(song, rate);
@@ -435,6 +440,7 @@ function checkSong(name, song, out, rate) {
 	if (rate !== undefined) res.errors.push(...hurryLengthErrors(song, audio, rate));
 	const ok = print(name, audio, res, ms);
 	if (opts.intro) console.log(`   イントロ ${opts.intro.left.length} サンプル（${opts.introSamples} のはず）・ループ ${(opts.loop.left.length / E.SR).toFixed(2)}秒`);
+	if (after) after(audio);
 	return ok;
 }
 
@@ -648,6 +654,100 @@ function writeWav(file, a) {
 	fs.writeFileSync(file, E.toWav(a.left, a.right));
 }
 
+// ------------------------------------------------------------ 合成とサンプルの音量の釣り合い（04d_08）
+const BALANCE_DB = 2;          // 音量（RMS）の差の基準（±dB）
+const BALANCE_SEC = { sustain: 1, decay: 0.5, drum: 0.5 };  // 音の長さと、RMS をとる長さ（秒）。伸びる音は、弓の立ち上がりが遅いので長めに見る
+const BALANCE_VELS = [0.4, 0.6, 0.8, 1];
+const BALANCE_EXPRESSION = 0.5;  // スタイルで作る曲の既定の表情の強さ
+const hasWav = () => fs.existsSync(path.join(__dirname, '..', '音源', 'wav'));
+
+// 対応表に無く、画面で選んだときだけ鳴る音源（04d_09）と、音量を比べる近い楽器
+const BALANCE_LIKE = { guitar_steel: 'guitar', guitar_clean: 'guitar', piccolo: 'flute', harpsichord: 'pianolike', harmonica: 'clarinet', kalimba: 'marimba', dan_tranh: 'koto' };
+// 比べる組の一覧：{ inst, artic, id（音源ID）, lo, hi, sampleId } と、ドラムの { kit, index, id }
+function balancePairs() {
+	const S = E.Samples, pairs = [];
+	const add = (inst, artic, map, sampleId) => {
+		let lo = 0;
+		for (const [hi, id] of Array.isArray(map) ? map : [[Infinity, map]]) {
+			if (id) pairs.push({ inst, artic, id, lo, hi, sampleId });
+			lo = hi + 1;
+		}
+	};
+	for (const inst of Object.keys(S.SAMPLE_MAP)) add(inst, undefined, S.SAMPLE_MAP[inst]);
+	for (const inst of Object.keys(S.ARTIC_MAP)) for (const a of Object.keys(S.ARTIC_MAP[inst])) add(inst, a, S.ARTIC_MAP[inst][a]);
+	const seen = new Set();
+	for (const def of E.STYLES) for (const pal of Object.values(def.palettes)) for (const x of Object.values(pal)) {
+		if (!x || !x.sampleId || seen.has(x.instrument + x.sampleId)) continue;
+		seen.add(x.instrument + x.sampleId);
+		add(x.instrument, undefined, x.sampleId, x.sampleId);  // スタイルの sampleId：もとの合成の音と比べる
+	}
+	for (const id of Object.keys(BALANCE_LIKE)) add(BALANCE_LIKE[id], undefined, id, id);
+	for (const kit of Object.keys(S.DRUM_MAP)) for (let n = 0; n < E.KITS[kit].length; n++) pairs.push({ kit, index: n, id: S.resolveDrum(kit, n) });
+	return pairs;
+}
+// 1組の音量の差（サンプル − 合成。dB）の { mean, min, max }。高さ（3半音おき）と強さの平均
+function balanceOf(p) {
+	const S = E.Samples, N = Math.round(BALANCE_SEC[S.getInstrument(p.id).kind] * E.SR);
+	const rms = (samples, draw) => {
+		const o = { L: new Float32Array(4 * E.SR), R: new Float32Array(4 * E.SR), gain: 1, pan: 0, expression: BALANCE_EXPRESSION, sampleId: p.sampleId, fallback: {}, samples };
+		draw(o);
+		let sum = 0;
+		for (let i = 0; i < N; i++) sum += (o.L[i] * o.L[i] + o.R[i] * o.R[i]) / 2;
+		return { db: 10 * Math.log10(sum / N + 1e-20), fell: Object.keys(o.fallback).length > 0 };
+	};
+	const list = [];
+	const add = (draw, at) => { const a = rms(S, draw), b = rms(null, draw); if (!a.fell) list.push({ d: a.db - b.db, at }); };
+	if (p.kit) for (const v of BALANCE_VELS) add((o) => E.Instruments.renderDrum(o, 0, p.kit, p.index, v), `強さ${v}`);
+	else {
+		const r = E.Instruments.getInstrument(p.inst).range, z = S.getInstrument(p.id).range;
+		let lo = Math.max(p.lo, r[0], z[0]), hi = Math.min(p.hi, r[1], z[1]);
+		if (lo > hi) { lo = Math.max(p.lo, z[0]); hi = Math.min(p.hi, z[1]); }  // 楽器の音域の外だけで使う音源（ピチカートの低い音など）
+		for (let m = lo; m <= hi; m += 3) for (const v of BALANCE_VELS) add((o) => E.renderNote(o, 0, N, m, v, p.inst, { artic: p.artic, expression: BALANCE_EXPRESSION }), `${E.noteName(m)}・強さ${v}`);
+	}
+	if (!list.length) return null;
+	list.sort((a, b) => a.d - b.d);
+	return { mean: list.reduce((s, x) => s + x.d, 0) / list.length, min: list[0], max: list[list.length - 1] };
+}
+// part は "i/n"（分けて実行）
+function checkBalance(part) {
+	if (!hasWav()) { console.log('-- 音源/wav/ がないので、音量の釣り合いの確認は省略'); return true; }
+	const m = /^(\d+)\/(\d+)$/.exec(part || ''), ids = [...new Set(balancePairs().map((p) => p.id))];
+	let ok = true, count = 0;
+	for (const id of m ? ids.filter((x, k) => k % Number(m[2]) === Number(m[1]) - 1) : ids) {
+		const failed = E.Samples.loadWav([id]);
+		if (failed.length) { console.log(`NG ${id}: ${failed[0].reason}`); ok = false; continue; }
+		for (const p of balancePairs().filter((x) => x.id === id)) {
+			const name = p.kit ? `${p.kit} ${p.index}` : p.inst + (p.artic ? ' ' + p.artic : ''), b = balanceOf(p);
+			if (!b) { console.log(`NG ${id} ← ${name}: 鳴らせる高さがない`); ok = false; continue; }
+			const good = Math.abs(b.mean) <= BALANCE_DB, why = E.Samples.BALANCE_NOTES[`${p.kit ? name : p.inst + (p.artic ? ':' + p.artic : '')}>${id}`];
+			if (!good && !why) ok = false;
+			count++;
+			console.log(`${good ? 'OK' : why ? '--' : 'NG'} 釣り合い ${id} ← ${name}: ${b.mean.toFixed(1)}dB（${b.min.d.toFixed(1)} ${b.min.at} ～ ${b.max.d.toFixed(1)} ${b.max.at}）${!good && why ? ' 理由：' + why : ''}`);
+		}
+		E.Samples.unregister(id);
+	}
+	console.log(`${ok ? 'OK' : 'NG'} 音量の釣り合い（±${BALANCE_DB}dB）: ${count}組`);
+	return ok;
+}
+
+// 生楽器風の音色セットがあるスタイル
+function sampleStyles() { return E.STYLES.filter((d) => d.palettes && d.palettes.acoustic).map((d) => d.id); }
+// スタイルをサンプル音源で作って調べる（基準は checkSong と同じ）。合成に替わった音符の数と割合も出す
+function checkSampleStyle(id, seed, out) {
+	if (!hasWav()) { console.log(`-- 音源/wav/ がないので、サンプルの ${id} は省略`); return true; }
+	const song = E.generate({ style: id, seed: Number(seed), bars: 16, palette: 'acoustic' });
+	song.sound = 'sample';
+	const failed = E.Samples.loadWav(E.Samples.neededFor(song));
+	for (const f of failed) console.log(`NG 音源 ${f.id}: ${f.reason}`);
+	const ok = checkSong(`サンプル ${id} シード${seed}`, song, out, undefined, (audio) => {
+		const all = song.parts.reduce((n, p) => n + p.notes.length, 0), fb = audio.fallback, name = (pid) => song.parts.find((p) => p.id === pid).instrument;
+		const why = Object.keys(fb.parts).map((pid) => `${pid}(${name(pid)}) ${Object.entries(fb.parts[pid]).map(([k, n]) => k + ' ' + n).join('・')}`).join('、');
+		console.log(`   合成に替わった音符 ${fb.notes}/${all}（${Math.round(100 * fb.notes / Math.max(1, all))}%）${why ? '：' + why : ''}`);
+	});
+	E.Samples.keepOnly([]);  // ほかの検査に残さない
+	return ok && !failed.length;
+}
+
 // ------------------------------------------------------------ コマンド
 function main(argv) {
 	const outAt = argv.indexOf('--out');
@@ -689,6 +789,8 @@ function main(argv) {
 	if (cmd === 'levels') return checkLevels(args);
 	if (cmd === 'license') return require('./check_licenses.js').checkLicenses(args.find((a) => !a.startsWith('--')), args.includes('--allow-pending'));
 	if (cmd === 'ref') return checkRef();
+	if (cmd === 'balance') return checkBalance(args[0]);
+	if (cmd === 'sample') return (args[0] === 'all' ? sampleStyles() : [args[0]]).reduce((ok, id) => checkSampleStyle(id, args[1] || 1, args[0] === 'all' ? null : out) && ok, true);
 	if (cmd === 'dyn') return require('./dyn_check.js').checkDyn();
 	if (cmd === 'expr') return require('./expr_check.js').checkExpr();
 	if (cmd === 'change') return require('./change_check.js').checkChange();
@@ -729,6 +831,8 @@ function main(argv) {
 			else if (t.type === 'sfxLegacy') for (const se of Sfx.PRESETS) ok = checkSfx(se.file + '（古い形）', se) && ok;
 			else if (t.type === 'wav') ok = checkWav(t.file, t.kind) && ok;
 			else if (t.type === 'license') ok = require('./check_licenses.js').checkLicenses(undefined, true) && ok;  // 開発中なので --allow-pending と同じ
+			else if (t.type === 'balance') ok = checkBalance(t.part) && ok;
+			else if (t.type === 'sample') ok = checkSampleStyle(t.id, t.seed) && ok;
 			else if (t.type === 'ref') ok = checkRef() && ok;
 			else if (t.type === 'dyn') ok = require('./dyn_check.js').checkDyn(t.part) && ok;
 			else if (t.type === 'expr') ok = require('./expr_check.js').checkExpr() && ok;

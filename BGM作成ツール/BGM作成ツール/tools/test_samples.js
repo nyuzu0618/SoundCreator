@@ -347,6 +347,47 @@ function run() {
 		t('neededFor は奏法の音源を挙げる', needA.sort().join() === 'cellos_spiccato,violins_spiccato', needA.join());
 		for (const id of fakes) S.unregister(id);
 
+		// ⑮ 区分とクレジット（04d_09。docs/LICENSE_POLICY.md）：samples.js の一覧が manifest.json・規則の文書と合っているか
+		const mf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '音源', 'manifest.json'), 'utf8')), info = new Map(mf.instruments.map((x) => [x.id, x]));
+		const items = S.listCatalog().flatMap((g) => g.items), listed = [...items, ...['drums', 'percussion'].map(S.catalogInfo)];
+		t('一覧の名前と区分は manifest.json と同じ', listed.every((x) => info.has(x.id) && x.displayName === info.get(x.id).displayName && x.group === info.get(x.id).licenseGroup), listed.filter((x) => !info.has(x.id) || x.displayName !== info.get(x.id).displayName).map((x) => x.id).join());
+		const usable = mf.instruments.filter((x) => x.licenseGroup !== 'original' || x.id === 'tubular_bells_high').map((x) => x.id);
+		t('使える音源が全部一覧にある', usable.every((id) => S.catalogInfo(id)) && listed.length === usable.length, usable.filter((id) => !S.catalogInfo(id)).join());
+		t('ドラムは選べない・種類は合っている', listed.every((x) => x.drum === (info.get(x.id).kind === 'drum')) && !items.some((x) => x.drum));
+		t('選べる音源には音量の補正がある', items.every((x) => typeof S.TRIM_DB[x.id] === 'number'), items.filter((x) => typeof S.TRIM_DB[x.id] !== 'number').map((x) => x.id).join());
+		t('配布元の一覧は manifest.json と同じ', S.SOURCES.length === mf.credits.length && mf.credits.every((c) => S.SOURCES.some((x) => ['text', 'url', 'license', 'licenseUrl'].every((k) => x[k] === c[k]) && x.group === c.licenseGroup)));
+		const policy = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'docs', 'LICENSE_POLICY.md'), 'utf8');
+		t('表記は LICENSE_POLICY 5章のまま', policy.includes('> ' + S.CREDIT_LINE));
+		// CC BY（試験用のデータ。製品の 音源/ には無い）
+		const credit = { author: '試験 太郎', copyright: '© 2026 試験 太郎', title: '試験の箏', url: 'https://example.com/koto', license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/', changes: '頭出し・音量調整', disclaimer: '無保証' };
+		const throws = (f) => { try { f(); return false; } catch (e) { return true; } };
+		t('CC BY は ID と表記の項目がそろわないと足せない', throws(() => S.addCatalog('ccby', 'test_koto', '箏', { credit })) && throws(() => S.addCatalog('cc0', 'ccby_test', '箏')) && throws(() => S.addCatalog('ccby', 'ccby_test', '箏', { credit: Object.assign({}, credit, { changes: '' }) })) && !S.catalogInfo('ccby_test'));
+		t('区分の無い音源は足せない', throws(() => S.addCatalog('nc', 'test_nc', '箏')));
+		t('製品の音源に CC BY は無い', !mf.instruments.some((x) => x.licenseGroup === 'ccby') && !items.some((x) => S.isCcBy(x.id)));
+		S.addCatalog('ccby', 'ccby_test', '箏', { credit });
+		const groups = S.listCatalog(), last = groups[groups.length - 1];
+		t('CC BY の見出しは別', last.id === 'ccby' && last.items.length === 1 && last.items[0].displayName === '箏 [CC BY]' && groups.slice(0, -1).every((g) => g.items.every((x) => !S.isCcBy(x.id))));
+		const autoIds = [];
+		for (const d of I.INSTRUMENTS) for (let m = 0; m < 128; m++) for (const a of [undefined, 'staccato', 'tremolo', 'pizz']) autoIds.push(S.resolve(d.id, m, a));
+		for (const k of Object.keys(S.DRUM_MAP)) for (let n = 0; n < 14; n++) autoIds.push(S.resolveDrum(k, n));
+		for (const d of E.STYLES) for (const p of Object.values(d.palettes)) for (const x of Object.values(p)) if (x && x.sampleId) autoIds.push(x.sampleId);
+		t('自動で選ぶ音源は、一覧にあり CC BY でない', autoIds.every((id) => !id || (S.catalogInfo(id) && !S.isCcBy(id))));
+		const oldMap = S.SAMPLE_MAP.koto;
+		S.SAMPLE_MAP.koto = 'ccby_test';  // 対応表にまちがって書いても、自動では選ばない
+		t('対応表に CC BY を書いても自動では選ばない', S.resolve('koto', 60) === null && S.resolve('koto', 60, undefined, 'ccby_test') === 'ccby_test');
+		if (oldMap === undefined) delete S.SAMPLE_MAP.koto; else S.SAMPLE_MAP.koto = oldMap;
+		// 曲に入っている音源：鳴らないパート・合成に替わった音は数えない
+		ids.push('ccby_test', 'flute');
+		for (const id of ['ccby_test', 'flute']) addSine(id);  // 鳴らせるのは 63～75
+		const used = (parts, sound) => S.creditsFor(E.normalizeSong(song(sound || 'sample', parts.map(part)))).map((x) => x.id).join();
+		const flutePart = { instrument: 'flute' }, kotoPart = { id: 'b', instrument: 'koto', sampleId: 'ccby_test' };
+		t('使った音源の一覧（CC BY は後）', used([kotoPart, flutePart]) === 'flute,ccby_test', used([kotoPart, flutePart]));
+		t('消音・ソロ・合成のパートは入らない', used([Object.assign({ mute: true }, kotoPart), flutePart]) === 'flute' && used([Object.assign({ solo: true }, kotoPart), flutePart]) === 'ccby_test' && used([kotoPart], 'synth') === '' && used([Object.assign({ sound: 'synth' }, kotoPart)]) === '');
+		t('合成に替わった音は入らない', used([Object.assign({}, flutePart, { notes: [{ s: 0, l: 2, p: 100, v: 1 }] })]) === '' && used([{ instrument: 'square' }]) === '');
+		const text = S.creditText(S.creditsFor(E.normalizeSong(song('sample', [part(kotoPart), part(Object.assign({ id: 'c' }, flutePart))]))));
+		t('CC BY のクレジット文に全項目が入る', Object.values(credit).every((x) => text.includes(x)) && !text.includes('フルート'), text);
+		t('CC BY が無ければクレジット文は空', S.creditText(S.creditsFor(E.normalizeSong(song('sample', [part(flutePart)])))) === '');
+
 		// ⑨ 本物の WAV：使う音源ID の分だけ読む
 		const wavDir = path.join(__dirname, '..', '音源', 'wav');
 		const unknown = S.loadWav(['test_unknown']);
@@ -369,7 +410,7 @@ function run() {
 			}
 		}
 		console.log(`   ループのずれ ${Math.max(...errs).toExponential(1)}　高さのずれ 最大 ${Math.max(...cents).toFixed(2)}セント`);
-	} finally { for (const id of [...ids, 'violins', 'bass', 'drums', 'percussion', 'timpani']) S.unregister(id); }
+	} finally { S.removeCatalog('ccby_test'); for (const id of [...ids, 'violins', 'bass', 'drums', 'percussion', 'timpani']) S.unregister(id); }
 	console.log(`${ok ? 'OK' : 'NG'} サンプル再生部: ${count}項目`);
 	return ok;
 }

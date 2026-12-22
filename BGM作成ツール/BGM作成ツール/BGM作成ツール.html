@@ -57,6 +57,16 @@
 	#loading { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); background: var(--panel2); color: var(--text); border: 1px solid var(--accent); padding: 10px 18px; border-radius: 8px; font-weight: bold; display: none; }
 	#loading.show { display: block; }
 	#soundInfo { color: #ff9a60; }
+	#usedSounds { margin-top: 8px; }
+	#usedSounds .ccby { margin-top: 6px; padding: 6px; border: 1px solid var(--accent); border-radius: 6px; color: var(--text); }
+	#usedSounds textarea { width: 100%; height: 110px; margin-top: 4px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: 12px "Meiryo UI", sans-serif; }
+	#credits { width: min(760px, 92vw); max-height: 86vh; overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; line-height: 1.7; }
+	#credits::backdrop { background: rgba(0, 0, 0, .6); }
+	#credits h2 { margin: 0 0 8px; font-size: 17px; color: var(--accent); }
+	#credits h3 { margin: 16px 0 4px; font-size: 14px; color: var(--accent2); border-bottom: 1px solid var(--line); }
+	#credits ul { margin: 4px 0; padding-left: 20px; }
+	#credits a { color: var(--accent2); }
+	#credits p { margin: 4px 0; overflow-wrap: anywhere; white-space: pre-line; }
 	#help { padding: 16px; gap: 16px; flex-wrap: wrap; align-content: flex-start; }
 	/* 効果音タブ */
 	#se { height: calc(100vh - 52px); }
@@ -133,6 +143,7 @@
 			<div class="hint" id="partCount"></div>
 			<div id="partEdit" style="margin-top:8px">
 				<label class="row"><span>楽器</span><select id="wave"></select></label>
+				<label class="row" id="sampleRow" title="このパートで使う録音。「自動」は、楽器と音の高さに合うものを選ぶ。[ ] の中は音源の区分"><span>録音</span><select id="sampleId"></select></label>
 				<label class="row"><span>音の長さ</span><select id="env"></select></label>
 				<label class="row"><span>音量</span><input type="range" id="vol" min="0" max="1" step="0.01"></label>
 				<label class="row"><span>左右</span><input type="range" id="pan" min="-1" max="1" step="0.05"></label>
@@ -151,6 +162,7 @@
 			<label class="row" id="introRow"><span>イントロの小節数</span><input type="number" id="introBars" min="0" max="63" step="1"></label>
 			<label class="row" title="サンプル＝録音した生楽器の音。録音の無い楽器（チップ・シンセなど）は合成のまま"><span>音源</span><select id="sound"><option value="synth">合成</option><option value="sample">サンプル（録音）</option></select></label>
 			<div class="hint" id="soundInfo"></div>
+			<button class="btn wide" id="showCredits">音源のクレジット</button>
 			<label class="row"><span>テンポ（BPM）</span><input type="number" id="bpm" min="50" max="220"></label>
 			<label class="row"><span>拍子</span><select id="meter"></select></label>
 			<label class="row"><span>スウィング（跳ねる）</span><input type="checkbox" id="swingOn"></label>
@@ -173,6 +185,7 @@
 			<button class="btn main wide" id="saveWav">WAVで保存</button>
 			<label class="row"><span>急げ版の倍率</span><input type="number" id="hurryRate" min="1.1" max="1.5" step="0.05" value="1.25"></label>
 			<button class="btn wide" id="saveHurry">急げ版を保存</button>
+			<div class="hint" id="usedSounds"></div>
 			<button class="btn wide" id="saveLevels" disabled title="区分10 で使えるようになります">強さレベル別に保存（準備中）</button>
 			<button class="btn wide" id="saveJson">曲データを保存（あとで編集できる）</button>
 			<button class="btn wide" id="loadJson">曲データを読み込む</button>
@@ -277,7 +290,7 @@
 <main id="help">
 	<article>
 		<h2>このツールでできること</h2>
-		<p>タイピング検定ゲームのBGMと効果音を作って、WAVファイルで保存します。インストールは不要で、このファイルをブラウザ（Edge・Chrome など）で開くだけで使えます。音はすべてこのツールで作るので、著作権やクレジット表記の心配はありません。</p>
+		<p>タイピング検定ゲームのBGMと効果音を作って、WAVファイルで保存します。インストールは不要で、このファイルをブラウザ（Edge・Chrome など）で開くだけで使えます。「合成」の音はすべてこのツールで作るので、クレジット表記は要りません。「サンプル（録音）」の音は、「③ 曲の設定」の「音源のクレジット」で出どころを確かめられます。[CC BY] と付いた音を使った曲だけは、公開するときに作者の表記が必要です（保存したときに、貼り付け用の文が出ます）。</p>
 
 		<h2>BGMの作り方</h2>
 		<ol>
@@ -323,7 +336,7 @@
 			<li><b>拍子</b>：4/4 は1小節 16マス、3/4 は 12マス、6/8 は 12マス（3つずつのまとまり）。</li>
 			<li><b>スウィング</b>：裏の音を少し遅らせて、跳ねたリズムにします（6/8 では使えません）。</li>
 			<li><b>リバーブ</b>：響き。曲全体の大きさ・量・高音の減り方と、パートごとの送る量で決まります。</li>
-			<li><b>音源</b>：「③ 曲の設定」で選びます。「合成」は計算で作る音、「サンプル（録音）」は録音した生楽器の音。録音の無い楽器（チップ・シンセなど）は、サンプルを選んでも合成で鳴ります。初めて使う楽器は、鳴らす前に読み込みます。</li>
+			<li><b>音源</b>：「③ 曲の設定」で選びます。「合成」は計算で作る音、「サンプル（録音）」は録音した生楽器の音。録音の無い楽器（チップ・シンセなど）は、サンプルを選んでも合成で鳴ります。初めて使う楽器は、鳴らす前に読み込みます。サンプルのときは「② パート」の「録音」で、パートごとに録音を選べます（「自動」なら楽器に合うもの）。名前の後ろの [CC0] などは、音源の区分です。</li>
 			<li><b>表情の強さ</b>：演奏の表情の大きさ（0〜1）。上げるほど、音符の強さで音色が変わり、息・弓・ハンマーの音が増え、長い音のビブラートが深くなります。変えるとすぐ音に反映されます。音符そのものの強弱は、次に「おまかせ生成」や「作り直す」をしたときに、この値で付け直されます。</li>
 			<li><b>音符の強さ</b>：ピアノロールの音符の、塗られた高さと濃さで見えます。「音符の操作」を「強さを変える」にするか、<kbd>Shift</kbd> を押しながら、音符を上下にドラッグすると変わります。</li>
 			<li><b>強さレベル</b>：曲の盛り上がりに合わせてパートを出し入れするための段階（1〜3）。「強さレベル別に保存」はまだ使えません。</li>
@@ -333,6 +346,7 @@
 	</article>
 </main>
 
+<dialog id="credits"></dialog>
 <div id="toast"></div>
 <div id="loading"></div>
 
@@ -719,6 +733,7 @@ function refreshParts() {
 	const isDrum = isDrumPart(tr);
 	$('env').disabled = isDrum;
 	$('wave').value = tr.instrument;
+	refreshSampleId(tr);
 	$('env').value = typeof tr.params.env === 'string' && E.ENVS[tr.params.env] ? tr.params.env : '';
 	$('vol').value = tr.volume;
 	$('pan').value = tr.pan;
@@ -729,6 +744,35 @@ function refreshParts() {
 	$('delPart').disabled = n <= 1;
 	$('partCount').textContent = `パート ${n} / ${E.MAX_PARTS}` + (n >= E.MAX_PARTS ? '（これ以上は足せません）' : '');
 }
+// パートの録音の選択（音源が「サンプル」のときだけ出す）。ドラムキットは番号ごとに決まっているので選べない
+function refreshSampleId(tr) {
+	const sel = $('sampleId');
+	$('sampleRow').style.display = E.Samples.usesSample(song, tr) ? '' : 'none';
+	sel.innerHTML = '';
+	const add = (box, value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; box.appendChild(o); };
+	add(sel, '', '自動');
+	for (const g of E.Samples.listCatalog()) {
+		const box = document.createElement('optgroup');
+		box.label = g.id === 'ccby' ? `${g.label}（曲の公開に作者の表記が必要）` : g.label;
+		for (const x of g.items) add(box, x.id, x.displayName);
+		sel.appendChild(box);
+	}
+	const id = isDrumPart(tr) ? '' : tr.sampleId || '';
+	if (id && !E.Samples.catalogInfo(id)) add(sel, id, id + '（一覧に無い音源）');
+	sel.value = id;
+	sel.disabled = isDrumPart(tr);
+}
+let ccbyAsked = false;  // CC BY の音源を初めて選んだときの確認を済ませたか
+$('sampleId').addEventListener('change', () => {
+	const tr = track(selKind), next = $('sampleId').value;
+	if (next && E.Samples.isCcBy(next) && !ccbyAsked) {
+		if (!confirm(`「${E.Samples.catalogInfo(next).displayName}」は CC BY の音源です。\n曲を公開するとき、作者の表記が必要です。使いますか？\n（表記の文は、WAV を保存したときに出ます）`)) { refreshSampleId(tr); return; }
+		ccbyAsked = true;
+	}
+	snapshot();
+	if (next) tr.sampleId = next; else delete tr.sampleId;
+	changed(); previewPart(tr);
+});
 // 楽器の選択肢：チップ／生楽器風／ドラムキットに分ける（INSTRUMENTS と KITS から作る）
 function fillInstruments(sel) {
 	sel.innerHTML = '';
@@ -966,6 +1010,7 @@ $('wave').addEventListener('change', () => {
 	snapshot();
 	if (!!E.KITS[next] !== isDrumPart(tr)) tr.notes = [];
 	tr.instrument = next;
+	delete tr.sampleId;  // スタイルが決めた音源の指定は、元の楽器のためのもの（04d_08）
 	refreshParts(); changed();
 	previewPart(tr);
 });
@@ -1018,7 +1063,39 @@ $('kind').addEventListener('change', () => {
 	if (song.kind !== 'introLoop') song.introBars = 0;
 	songEdited();
 });
-$('sound').addEventListener('change', () => { snapshot(); song.sound = $('sound').value; refreshSongForm(); changed(); });
+$('sound').addEventListener('change', () => { snapshot(); song.sound = $('sound').value; refreshSongForm(); refreshParts(); changed(); });
+// 音源のクレジット（LICENSE_POLICY 5章）。CC BY は見出しを分ける
+function creditNode(tag, text, href) {
+	const el = document.createElement(tag);
+	el.textContent = text;
+	if (href) { el.href = href; el.target = '_blank'; el.rel = 'noopener noreferrer'; }
+	return el;
+}
+$('showCredits').addEventListener('click', () => {
+	const S = E.Samples, box = $('credits'), all = S.listCatalog();
+	box.innerHTML = '';
+	box.append(creditNode('h2', '音源のクレジット'), creditNode('p', S.CREDIT_LINE));
+	for (const g of S.GROUPS) {
+		const from = S.SOURCES.filter((x) => x.group === g.id), items = (all.find((x) => x.id === g.id) || { items: [] }).items;
+		if (!from.length && !items.length && g.id !== 'ccby') continue;
+		box.append(creditNode('h3', g.id === 'ccby' ? `${g.label}（使った曲を公開するとき、作者の表記が必要）` : `${g.label}（曲を公開するとき、表記は不要）`));
+		if (g.id === 'ccby') { box.append(creditNode('p', items.length ? S.creditText(items).split('\n').slice(1).join('\n') : '今は入っていません。')); continue; }
+		if (g.id === 'original') { box.append(creditNode('p', 'このツールのために作った音：' + items.map((x) => x.name).join('、'))); continue; }
+		const ul = document.createElement('ul');
+		for (const x of from) {
+			const li = document.createElement('li');
+			li.append(creditNode('a', x.text, x.url), '　', creditNode('a', x.license, x.licenseUrl));
+			ul.append(li);
+		}
+		box.append(ul);
+	}
+	const close = creditNode('button', '閉じる');
+	close.className = 'btn wide';
+	close.addEventListener('click', () => box.close());
+	box.append(close);
+	box.showModal();
+	box.scrollTop = 0;
+});
 $('introBars').addEventListener('change', () => {
 	snapshot();
 	song.introBars = Math.max(0, Math.min(song.bars - 1, Math.round(Number($('introBars').value) || 0)));
@@ -1101,6 +1178,26 @@ function saveFiles(r, target, base, label) {
 	files.forEach(([name, a], i) => setTimeout(() => download(name, E.toWav(a.left, a.right), 'audio/wav'), i * 400));
 	const sec = r.left.length / r.sampleRate;
 	toast(`${label}${files.map((f) => f[0]).join(' と ')} を保存しました（${sec.toFixed(1)}秒）。ゲームの Assets\\Sound に入れてください`);
+	showUsed(files.map((f) => f[0]).join('・'), base, E.Samples.creditsFor(target));
+}
+// 保存した WAV に入っている音源と区分。CC BY があれば、貼り付け用のクレジット文も出す
+function showUsed(names, base, used) {
+	const box = $('usedSounds'), text = E.Samples.creditText(used);
+	box.textContent = `${names} に使った音源：` + (used.length ? used.map((x) => x.displayName).join('、') : '合成だけ（録音は使っていません）');
+	if (!text) return;
+	const d = document.createElement('div'), area = document.createElement('textarea'), copy = creditNode('button', 'コピー'), save = creditNode('button', '文を保存');
+	d.className = 'ccby';
+	area.readOnly = true;
+	area.value = text;
+	copy.className = save.className = 'btn';
+	copy.addEventListener('click', async () => {
+		try { await navigator.clipboard.writeText(text); }
+		catch (e) { area.select(); if (!document.execCommand('copy')) { toast('コピーできませんでした。文を選んでコピーしてください'); return; } }
+		toast('クレジット文をコピーしました');
+	});
+	save.addEventListener('click', () => { download(base + '_credits.txt', text.replace(/\n/g, '\r\n') + '\r\n', 'text/plain;charset=utf-8'); toast(`${base}_credits.txt を保存しました`); });
+	d.append('CC BY の音源を使っています。この曲を公開するときは、次の文を載せてください。', area, copy, ' ', save);
+	box.append(d);
 }
 $('saveWav').addEventListener('click', () => exportWav((s) => E.render(s), fileBase(), ''));
 $('saveHurry').addEventListener('click', () => {

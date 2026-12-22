@@ -1007,7 +1007,7 @@
 			{ len: 0.55, noise: { amp: 0.3, decay: 4, attack: 0.02, filter: 'bp', fc: 3000, res: 0.3 } },
 		],
 	};
-	const KIT_LABELS = { kit_chip: 'ドラム（チップ）', kit_standard: 'ドラム（生ドラム風）', kit_electronic: 'ドラム（電子・808風）', kit_orchestral: 'ドラム（オーケストラ）' };
+	const KIT_LABELS = { kit_chip: 'ドラム（チップ）', kit_standard: 'ドラム（生ドラム風）', kit_electronic: 'ドラム（電子）', kit_orchestral: 'ドラム（オーケストラ）' };
 	for (const id of Object.keys(DRUM_KITS)) {
 		INSTRUMENTS.push({ id, label: KIT_LABELS[id], category: 'drum', method: 'kit', params: {}, range: [0, KIT_NAMES.length - 1], env: 'normal', gain: 1 });
 		INSTRUMENT_MAP[id] = INSTRUMENTS[INSTRUMENTS.length - 1];

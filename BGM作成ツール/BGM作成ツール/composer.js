@@ -629,9 +629,10 @@
 			const instrument = (pal && typeof pal === 'object' ? pal.instrument : pal) || (kit ? 'kit_chip' : 'square');
 			const env = (pal && typeof pal === 'object' && pal.env) || 'normal';
 			const mix = Object.assign({}, Styles.ROLE_MIX[p.role], def.mix && def.mix[p.role], def.mix && def.mix[p.id]);
+			const sampleId = pal && typeof pal === 'object' && pal.sampleId ? { sampleId: pal.sampleId } : null;  // 音源ID の指定（04d_08）。無いパートには書かない
 			return {
 				id: p.id, role: p.role, name: ROLE_NAMES[p.role] + (p.id === p.role ? '' : p.id.slice(p.role.length)),
-				instrument, params: kit ? {} : Object.assign({ env }, def.moves && def.moves[p.role]),  // moves：音程の動き（04c_05）。効きは expression 倍
+				instrument, ...sampleId, params: kit ? {} : Object.assign({ env }, def.moves && def.moves[p.role]),  // moves：音程の動き（04c_05）。効きは expression 倍
 				volume: mix.volume, pan: mix.pan, reverbSend: mix.reverbSend || 0, level: 1,
 				mute: false, solo: false, notes: p.notes,
 			};
@@ -695,12 +696,13 @@
 			return { ok: false, pos: 0, reason, message: reason };
 		}
 		const fresh = generateStyle(paramsFromSong(song, { progression: String(text).trim() }));
-		const keep = ['name', 'instrument', 'params', 'volume', 'pan', 'reverbSend', 'level', 'mute', 'solo'];
+		const keep = ['name', 'instrument', 'sampleId', 'params', 'volume', 'pan', 'reverbSend', 'level', 'mute', 'solo'];
 		// パートの並びと有無は今の曲のまま。スタイルに無いパート（人が足したもの）はそのまま残す
 		fresh.parts = song.parts.map((old) => {
 			const p = fresh.parts.find((t) => t.id === old.id);
 			if (!p) return JSON.parse(JSON.stringify(old));
 			for (const k of keep) if (old[k] !== undefined) p[k] = JSON.parse(JSON.stringify(old[k]));
+			if (old.instrument !== undefined && !old.sampleId) delete p.sampleId;  // 楽器と音源は組で残す
 			return p;
 		});
 		for (const k of ['name', 'master', 'reverb', 'introBars', 'expression']) if (song[k] !== undefined) fresh[k] = JSON.parse(JSON.stringify(song[k]));
