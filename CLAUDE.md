@@ -42,6 +42,7 @@ _削除予定/                    消してよいか人の確認を待つファ�
 ## 2. コマンド
 `run` と `/run` は同じ。`report` `review` `status` も同じ。
 スラッシュなしのときは `.claude/commands/<名前>.md`（無ければ `dot_claude/commands/<名前>.md`）を読んで実行する。
+評価：`evaluate ticket <チケット名>`（ticket-reviewer）、`evaluate bgm <スタイルID> <シード>`（bgm-reviewer）。別のサブエージェントに対象の名前だけを渡して評価させる。
 
 ---
 
